@@ -20,13 +20,13 @@ What is going on in this project: what the program does, what was decided and by
 
 | | |
 |---|---|
-| **Published** | **1.1.0** (tag `v1.1.0`, commit `3799606`), **1.1.1** (tag `v1.1.1`, commit `b41f29c`), **1.2.0** (tag `v1.2.0`, the code is commit `c5c09ab`) – currency, exchange rates, a database, clients, **1.2.1** (tag `v1.2.1`, the code is commit `150d098`) – amounts in another currency are written with it – and **1.2.2** (tag `v1.2.2`, the code is commit `bc0b98a`) – the rates of a currency and their export. 1.0.0 was only ever a program on the owner's computer |
+| **Published** | **1.1.0** (tag `v1.1.0`, commit `3799606`), **1.1.1** (tag `v1.1.1`, commit `b41f29c`), **1.2.0** (tag `v1.2.0`, the code is commit `c5c09ab`) – currency, exchange rates, a database, clients, **1.2.1** (tag `v1.2.1`, the code is commit `150d098`) – amounts in another currency are written with it, **1.2.2** (tag `v1.2.2`, the code is commit `bc0b98a`) – the rates of a currency and their export – and **1.3.0** (tag `v1.3.0`, the code is commit `24ea716`) – „Други формати“. 1.0.0 was only ever a program on the owner's computer |
 | **Modules** | Покупки, Продажби, Чуждестранни – exports of AI Accounting → `.xls` for Делта Pro, everything in euro. **1.3.0** adds „Други формати“ – the files of a client's own program, read with a setup made for it; the first is Client_1 (sales: invoices and credit notes) |
-| **Tests** | 679, green on the computer, also in Release and on two cores |
+| **Tests** | 679, green on the computer and on GitHub |
 | **With the accountant** | `Deal_Type.md`: 76 rows with a box to tick, 30 questions – ДФ1–ДФ3 and В30 are new, about Client_1. Nothing has come back yet; В5, В17, В20, В23 and В27 carry the owner's decision |
 | **Never done yet** | **importing a written file into Делта Pro** – of Client_1 too |
 | **Update in the program** | works: the owner's copy followed every release from inside the program, 1.1.0 → 1.1.1 → 1.2.0 → 1.2.1 → 1.2.2, the last one the very file that was published; the three before it are kept |
-| **Next** | the release of 1.3.0, for the owner to test it with the files of Client_1; the accountant: 1.2.2 and В30 – what comes back goes into `Deal_Type.md` §8; the import into Делта Pro; then the dynamic setup (`Later.md`) and §7 |
+| **Next** | the owner tests 1.3.0 with the files of Client_1; the accountant: 1.2.2 and В30 – what comes back goes into `Deal_Type.md` §8; the import into Делта Pro; then the dynamic setup (`Later.md`) and §7 |
 
 ---
 
@@ -290,7 +290,7 @@ A pushed tag `vX.Y.Z` makes the release (`.github/workflows/release.yml`): it ha
   - four lines of the new tests had amounts that also stand in the files of Client_1 (§8) – changed before anything was committed.
 - **Found, not changed:** `settings.json` reads its enums strictly (§8); the exceptions of a client („Фирми“) reach the file of a format by the format's name, so renaming it loses them (`Later.md`).
 - **Verified:** §6.
-- **Made, not released:** the owner asked for the release, to test it; the tag waits for the tests on GitHub.
+- **Published:** tag `v1.3.0`, with the owner's permission, for the owner to test it. The code was pushed first, and the tag was set when it was green on GitHub (`24ea716`).
 
 ### 2026-11-24 — 1.2.2: what „Валутни курсове“ shows, and its export
 
