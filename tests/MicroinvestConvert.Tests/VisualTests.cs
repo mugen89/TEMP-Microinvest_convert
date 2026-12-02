@@ -5,6 +5,7 @@ using MicroinvestConvert.App;
 using MicroinvestConvert.App.Forms;
 using MicroinvestConvert.App.Forms.Checks;
 using MicroinvestConvert.App.Updates;
+using MicroinvestConvert.Core.Formats;
 using MicroinvestConvert.Core.Model;
 using MicroinvestConvert.Core.Settings;
 using MicroinvestConvert.Core.Source;
@@ -69,6 +70,11 @@ public class VisualTests
             Pump();
             Shot(main, Path.Combine(folder, "start-small.png"));
             main.ClientSize = new Size(main.LogicalToDeviceUnits(1080), main.LogicalToDeviceUnits(690));
+            var startTabs = Find<TabControl>(main);
+            startTabs.SelectedIndex = 1;
+            Pump();
+            Shot(main, Path.Combine(folder, "start-formats.png"));
+            startTabs.SelectedIndex = 0;
 
             foreach (var kind in OperationKinds.All)
             {
@@ -76,10 +82,16 @@ public class VisualTests
                 ShowAndShot(empty, Path.Combine(folder, $"empty-{kind}.png"));
             }
 
+            DrawFormat(folder, app, main);
+
             for (int i = 0; i < files.Length; i++)
             {
-                var batch = AiReader.Read(files[i]);
-                using var window = new ModuleForm(main, batch.Kind, 0);
+                var sheets = WorkbookLoader.Load(files[i]);
+                var format = ClientFormats.Detect(sheets);
+                var batch = format != null
+                    ? FormatReader.Read(format, [(files[i], sheets)], app.FormatSettingsOf(format))
+                    : AiReader.Read(sheets, files[i]);
+                using var window = new ModuleForm(main, batch.Kind, 0, format);
                 window.Show(batch);
                 Show(window);
                 Shot(window, Path.Combine(folder, $"file{i + 1}-documents.png"));
@@ -141,7 +153,7 @@ public class VisualTests
 
         app.Clients.Save(new ClientSettings { Name = "Тестова Фирма ЕООД", Eik = "123456786", VatNumber = "BG123456786", CashAccount = "501/1", Accounts = { ["401"] = "401/1" }, AccountCurrencies = { ["4012"] = "USD" } });
         app.Clients.Save(new ClientSettings { Name = "Фирма само с име", Note = "без ЕИК" });
-        using (var form = new ClientsForm(app, files.Take(2).Select(AiReader.Read).ToList())) ShowAndShot(form, Path.Combine(folder, "clients.png"));
+        using (var form = new ClientsForm(app, [])) ShowAndShot(form, Path.Combine(folder, "clients.png"));
 
         using (var form = new DealTypesForm()) ShowAndShot(form, Path.Combine(folder, "deal-types.png"));
         using (var form = new UpdateForm(app, updates))
@@ -152,6 +164,40 @@ public class VisualTests
         }
 
         if (Directory.Exists(Path.GetDirectoryName(settings))) Directory.Delete(Path.GetDirectoryName(settings)!, true);
+    }
+
+    // „Други формати“, with invented files of Client_1.
+    private static void DrawFormat(string folder, AppState app, MainForm main)
+    {
+        var format = ClientFormats.Find(Client1Format.FormatId)!;
+        using (var empty = new ModuleForm(main, format.Kind, 0, format)) ShowAndShot(empty, Path.Combine(folder, "format-empty.png"));
+
+        var invoices = new Client1Sheet();
+        for (int i = 1; i <= 40; i++)
+            invoices.Invoice(1000d + i, i % 3 == 0 ? "Иван Петров" : "Тест ООД", i % 3 == 0 ? "" : TestSheet.SupplierEik,
+                i % 3 == 0 ? "" : TestSheet.SupplierVat, 11.735 * i, 2.347 * i, i % 2 == 0 ? 3.45 : 0, i % 2 == 0 ? 0.69 : 0,
+                date: new DateTime(2026, 10, 1 + i % 28));
+        var credits = new Client1Sheet(creditNotes: true).CreditNote(2001d, 1001d, "Тест ООД", TestSheet.SupplierEik, TestSheet.SupplierVat, -11.74, -2.35);
+        var batch = FormatReader.Read(format, [(@"C:\Файлове\фактури.xlsx", [invoices.ToSheet()]), (@"C:\Файлове\кредитни.xlsx", [credits.ToSheet()])],
+            app.FormatSettingsOf(format));
+
+        using var window = new ModuleForm(main, format.Kind, 0, format);
+        window.Show(batch);
+        Show(window);
+        Shot(window, Path.Combine(folder, "format-documents.png"));
+
+        var documents = All(Find<WorkView>(window)).OfType<App.Ui.Grid<OperationDocument>>().First();
+        documents.SetFilter(documents.Columns.Cast<DataGridViewColumn>().Single(c => c.HeaderText == "Клиент").Index, ["Население"]);
+        Pump();
+        Shot(window, Path.Combine(folder, "format-filtered.png"));
+
+        using (var form = new FormatSettingsForm(app, format)) ShowAndShot(form, Path.Combine(folder, "format-settings.png"));
+        using (var form = new AccountingDateForm(batch.Documents.Take(12).ToList(), batch.Documents, "първият ден на данъчния период, но не преди датата на документа"))
+        {
+            Show(form);
+            All(form).OfType<DateTimePicker>().Single().Value = new DateTime(2026, 10, 15);
+            Shot(form, Path.Combine(folder, "accounting-dates.png"));
+        }
     }
 
     private static void ShowAndShot(Form form, string path)

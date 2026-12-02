@@ -63,6 +63,8 @@ internal sealed partial class WorkView
             style.ForeColor = Theme.EditedInk;
             style.Font = Theme.Bold;
         };
+        _lines.BeforeEdit += _ => { if (_shown != null) _history.Begin([_shown]); };
+        _lines.UndoRequested += Undo;
         _lines.Edited += _ => { if (_shown != null) Edited([_shown]); };
 
         // ----- how it will be posted -----
@@ -108,6 +110,7 @@ internal sealed partial class WorkView
         {
             Header = header, Width = width, Right = right,
             Get = get ?? (l => l.GetText(field)),
+            Raw = l => l.GetText(field),
             Set = (l, v) => l.TrySet(field, v, out string error) ? null : error,
         })] = field;
 
@@ -260,7 +263,7 @@ internal sealed partial class WorkView
     {
         var text = new List<string>
         {
-            $"Файл: {Batch.SourcePath}",
+            Batch.Sources.Count > 1 ? $"Файлове: {string.Join(", ", Batch.Sources)}" : $"Файл: {Batch.SourcePath}",
             $"Лист: {Batch.SheetName}",
             $"Вид: {Batch.LayoutName}",
             $"Фирма: {Batch.ClientName} {Batch.ClientEik}",

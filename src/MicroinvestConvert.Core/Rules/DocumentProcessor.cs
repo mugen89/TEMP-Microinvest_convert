@@ -70,6 +70,13 @@ public sealed class DocumentProcessor
             _ => SaleRules.Classify(doc, Rates),
         };
 
+        // The settings of a client format stand instead of the rules; the checks of the amounts stay.
+        foreach (var line in doc.Lines.Where(l => l.PresetDealType != null))
+        {
+            line.AutoDealType = line.PresetDealType!.Value;
+            line.Why = SaleRules.PresetWhy;
+        }
+
         doc.SkippedBySetting = Options.General.NoDiary == NoDiaryMode.Skip &&
                                doc.Lines.Count > 0 &&
                                doc.Lines.All(l => l.Bucket == LedgerBucket.PurchaseNoDiary && l.DealTypeOverride == null);
@@ -252,12 +259,12 @@ public sealed class DocumentProcessor
                 segments.Add(NewSegment(doc, account.Key, NameOf(lines), false, deal.Key, lines,
                     sign * EuroOf(doc, lines).Base, InCurrency(doc, lines, l => sign * AmountsOf(doc, l).Base)));
 
-                if (Options.General.VatLines == VatLines.PerAccount)
+                if (Options.VatLines == VatLines.PerAccount)
                     AddVat(doc, segments, vatAccount, deal.Key, lines, sign);
                 vatLines.AddRange(lines);
             }
 
-            if (Options.General.VatLines == VatLines.PerDealType)
+            if (Options.VatLines == VatLines.PerDealType)
                 AddVat(doc, segments, vatAccount, deal.Key, vatLines, sign);
         }
 
@@ -372,9 +379,12 @@ public sealed class DocumentProcessor
             doc.Issues.Add(new Issue(IssueCode.ZeroDocument,
                 "Нулев документ – проверете дали Делта Pro го приема."));
 
+        // A deal type the settings of a client format give is the accountant's choice: VAT
+        // posted without the ledger (вид 1) is what such a format is set up for.
         if (doc.Kind == OperationKind.Sale &&
             doc.Segments.Any(s => s.IsVat && s.Amount != 0m && s.DealType is not (DealTypes.Sale20 or DealTypes.Sale9
-                or DealTypes.SaleIntraCommunityAcquisition or DealTypes.SaleArticle82 or DealTypes.SaleOtherTax)))
+                or DealTypes.SaleIntraCommunityAcquisition or DealTypes.SaleArticle82 or DealTypes.SaleOtherTax) &&
+                !s.Lines.All(l => l.PresetDealType == s.DealType)))
             doc.Issues.Add(new Issue(IssueCode.VatAtZeroDeal,
                 "Има ДДС при вид сделка, който е без ДДС."));
     }

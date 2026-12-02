@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using MicroinvestConvert.Core.Formats;
 using MicroinvestConvert.Core.Model;
 using MicroinvestConvert.Core.Nomenclature;
 using MicroinvestConvert.Core.Output;
@@ -34,6 +35,13 @@ public class DealTypeDocumentTests
         Regex.Split(line.Trim().Trim('|'), @"(?<!\\)\|").Select(c => c.Trim().Replace("**", "").Replace(@"\|", "|")).ToArray();
 
     private static string[] Row(string id) => Cells(Lines.Single(l => l.StartsWith($"| {id} |", StringComparison.Ordinal)));
+
+    // A row of a table of examples (A, B, N, O), by the start of its first cell.
+    private static string[] Written(string start)
+    {
+        string[] cells = Cells(Lines.Single(l => l.StartsWith("| " + start, StringComparison.Ordinal)));
+        return cells.Skip(1).Select(c => c == "празно" ? "" : c.Trim('`')).ToArray();
+    }
 
     [Fact]
     public void The_version_is_the_one_of_the_program() =>
@@ -113,12 +121,6 @@ public class DealTypeDocumentTests
             return [row.Cells[0], row.Cells[1], row.Cells[OperationsLayout.DealType], row.Cells[OperationsLayout.Vies]];
         }
 
-        static string[] Written(string start)
-        {
-            string[] cells = Cells(Lines.Single(l => l.StartsWith("| " + start, StringComparison.Ordinal)));
-            return cells.Skip(1).Select(c => c == "празно" ? "" : c.Trim('`')).ToArray();
-        }
-
         Assert.Equal(Written("100,00 + 20% ДДС"), Built(new TestSheet(Layout.Purchases).Purchase(1d, "1", 100, 20)));
         Assert.Equal(Written("100,00 + 20%, 50,00 + 9%"), Built(new TestSheet(Layout.Purchases)
             .Purchase(1d, "1", 100, 20)
@@ -139,6 +141,26 @@ public class DealTypeDocumentTests
         Assert.Equal(Written("фактура от чужбина, 100,00 USD"), Built(new TestSheet(Layout.Foreign).Invoice(1d, "1", 100, "USD", 86.27m)));
         Assert.Equal(Written("кредитно известие от чужбина"), Built(new TestSheet(Layout.Foreign)
             .Invoice(1d, "1", -50, "EUR", -50, ("B", "КИ"), ("C", 3d))));
+    }
+
+    [Fact]
+    public void The_examples_of_a_client_format_come_out_as_written()
+    {
+        static string[] Built(Client1Sheet sheet)
+        {
+            var format = new Client1Format();
+            var settings = format.Defaults();
+            var batch = FormatReader.Read(format, [("файл.xlsx", [sheet.ToSheet()])], settings);
+            var options = new ConverterOptions(new ConverterSettings(), null, settings);
+            new DocumentProcessor(options).Process(batch);
+            Assert.False(batch.Documents[0].HasWarnings);   // ДФ1: the deal type is the setting's
+            var row = OperationRows.Build(batch, options)[0];
+            return [row.Cells[0], row.Cells[1], row.Cells[OperationsLayout.DealType], row.Cells[OperationsLayout.Vies]];
+        }
+
+        Assert.Equal(Written("фактура на Client_1"), Built(new Client1Sheet().Invoice(1d, "Тест ООД", SupplierEik, SupplierVat, 100, 20, 5, 1)));
+        Assert.Equal(Written("кредитно известие на Client_1"), Built(new Client1Sheet(creditNotes: true)
+            .CreditNote(2d, 1d, "Тест ООД", SupplierEik, SupplierVat, -10, -2)));
     }
 
     [Theory]

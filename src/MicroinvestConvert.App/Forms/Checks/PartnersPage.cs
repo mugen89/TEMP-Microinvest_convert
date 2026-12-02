@@ -47,6 +47,7 @@ internal sealed class PartnersPage : CheckPage
             if (column < 3) style.BackColor = row.Found.Length > 0 ? Theme.WarningBack : Palette.Soft;
             if (column == 6) style.ForeColor = Theme.WarningInk;
         };
+        _grid.BeforeEdit += rows => Host.Begin(rows.SelectMany(r => r.Documents));
         _grid.Edited += rows => Host.Edited(rows.SelectMany(r => r.Documents).Distinct().ToList());
         _grid.RowActivated += r => Host.Reveal(r.Documents[0]);
         _grid.SortRequested += Fill;

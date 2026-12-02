@@ -468,6 +468,276 @@ public sealed class InteractionTests : IDisposable
         Assert.Equal(("601/9", "USD"), (client.Accounts["601/5"], client.AccountCurrencies["4011"]));
     });
 
+    // ----- Excel: a block repeated, filled down and right, undone -----
+
+    [Fact]
+    public void A_block_pasted_over_a_larger_selection_is_repeated() => OnScreen(Purchases(), (view, batch) =>
+    {
+        var grid = Field<Grid<OperationDocument>>(view, "_documents");
+        int note = ColumnOf(grid, "Забележка"), second = ColumnOf(grid, "Втора забележка");
+
+        grid.ClearSelection();
+        for (int r = 0; r < 3; r++) grid[note, r].Selected = grid[second, r].Selected = true;
+        grid.PasteText("лява\tдясна\r\n");
+        Pump();
+        Assert.All(batch.Documents, d => Assert.Equal(("лява", "дясна"), (d.Note, d.Note2)));
+
+        // Two rows do not go into three: the block is pasted once, from the first cell.
+        grid.ClearSelection();
+        for (int r = 0; r < 3; r++) grid[note, r].Selected = true;
+        grid.PasteText("първа\r\nвтора\r\n");
+        Pump();
+        Assert.Equal(["първа", "втора", "лява"], batch.Documents.Select(d => d.Note));
+    });
+
+    [Fact]
+    public void Ctrl_D_fills_down_and_Ctrl_R_fills_right() => OnScreen(Purchases(), (view, batch) =>
+    {
+        var grid = Field<Grid<OperationDocument>>(view, "_documents");
+        int reason = ColumnOf(grid, "Основание"), note = ColumnOf(grid, "Забележка"), second = ColumnOf(grid, "Втора забележка");
+
+        Type(grid, reason, 0, "от първия");
+        grid.ClearSelection();
+        for (int r = 0; r < 3; r++) grid[reason, r].Selected = true;
+        grid.Fill(down: true);
+        Pump();
+        Assert.All(batch.Documents, d => Assert.Equal("от първия", d.Reason));
+
+        // One cell takes the one above it.
+        Type(grid, note, 1, "горе");
+        grid.ClearSelection();
+        grid[note, 2].Selected = true;
+        grid.Fill(down: true);
+        Pump();
+        Assert.Equal("горе", batch.Documents[2].Note);
+
+        grid.ClearSelection();
+        grid[note, 1].Selected = grid[second, 1].Selected = true;
+        grid.Fill(down: false);
+        Pump();
+        Assert.Equal("горе", batch.Documents[1].Note2);
+        Assert.Equal("", batch.Documents[0].Note2);
+    });
+
+    [Fact]
+    public void Undo_puts_back_the_corrections_one_by_one() => OnScreen(Purchases(), (view, batch) =>
+    {
+        var grid = Field<Grid<OperationDocument>>(view, "_documents");
+        var notes = batch.Documents.Select(d => d.Note).ToList();
+        string account = batch.Documents[1].Lines[0].Account;
+        Assert.False(ButtonOf(view, "Отмени").Enabled);
+
+        Type(grid, 4, 0, "0000000777");                // a cell
+        grid.SelectAll();
+        Pump();
+        Bulk(view, "Забележка", "за всички");         // the strip
+        grid.ClearSelection();
+        grid.CurrentCell = grid[4, 1];
+        Pump();
+        var lines = Field<Grid<LedgerLine>>(view, "_lines");
+        Type(lines, ColumnOf(lines, "Сметка"), 0, "703");   // a line of the document
+        Assert.Equal("703", batch.Documents[1].Lines[0].Account);
+
+        Click(view, "Отмени");
+        Assert.Equal(account, batch.Documents[1].Lines[0].Account);
+        Assert.All(batch.Documents, d => Assert.Equal("за всички", d.Note));
+
+        Click(view, "Отмени");
+        Assert.Equal(notes, batch.Documents.Select(d => d.Note));
+        Assert.Equal("0000000777", batch.Documents[0].Number);
+
+        grid.Focus();
+        SendKeys(grid, Keys.Control | Keys.Z);
+        Assert.Equal("0000000001", batch.Documents[0].Number);
+        Assert.False(ButtonOf(view, "Отмени").Enabled);
+        Assert.True(view.HasUnsavedEdits);
+    });
+
+    [Fact]
+    public void A_correction_made_in_the_checks_is_undone_in_the_window_of_the_file() => OnScreen(Purchases(), (view, batch) =>
+    {
+        var page = OpenPage<AllChecksPage>(view, "Проверки (2)");
+        var findings = (DataGridView)Field<Control>(page, "_findings");
+        Choose(page, IssueCode.MissingRate);
+        Type(findings, Enumerable.Range(0, findings.ColumnCount).Single(c => findings.Columns[c].HeaderText == "✎ Валута"), 0, "eur");
+        Assert.True(batch.Documents[2].WillExport);
+
+        Click(view, "Отмени");
+        Assert.Equal("USD", batch.Documents[2].Currency);
+        Assert.False(batch.Documents[2].WillExport);
+        Assert.Equal("Проверки (2)", Field<Button>(view, "_allChecks").Text);
+    });
+
+    [Fact]
+    public void The_history_keeps_twenty_steps_and_only_what_was_announced()
+    {
+        var doc = Purchases().Documents[0];
+        var history = new EditHistory();
+        history.Commit([doc]);
+        Assert.False(history.CanUndo);
+
+        history.Begin([doc]);
+        history.Commit([Purchases().Documents[0]]);   // another document was corrected
+        Assert.False(history.CanUndo);
+
+        for (int i = 1; i <= EditHistory.Steps + 5; i++)
+        {
+            history.Begin([doc]);
+            Assert.True(doc.TrySet(DocField.Note, $"бележка {i}", out _));
+            history.Commit([doc]);
+        }
+
+        int undone = 0;
+        while (history.CanUndo)
+        {
+            Assert.Equal([doc], history.Undo());
+            undone++;
+        }
+
+        Assert.Equal((EditHistory.Steps, "бележка 5"), (undone, doc.Note));
+        Assert.Empty(history.Undo());
+    }
+
+    // ----- filters -----
+
+    [Fact]
+    public void A_column_filter_shows_only_the_rows_with_the_chosen_values() => OnScreen(Purchases(), (view, batch) =>
+    {
+        var grid = Field<Grid<OperationDocument>>(view, "_documents");
+        int currency = ColumnOf(grid, "Валута"), number = ColumnOf(grid, "Документ №");
+        var clear = Field<Button>(view, "_clearFilters");
+        Assert.True(grid.Filterable);
+        Assert.False(clear.Visible);
+        Assert.Equal(2, grid.FilterValues(currency).Count);
+        Assert.Contains("USD", grid.FilterValues(currency));
+
+        grid.SetFilter(currency, ["USD"]);
+        Pump();
+        Assert.Equal([batch.Documents[2]], grid.Items);
+        Assert.Equal(["0000000003"], grid.FilterValues(number));   // what the other filters leave
+        Assert.True(clear.Visible);
+        Assert.Equal("✕ Филтър: Валута", clear.Text);
+
+        // Going to a document the filter hides shows it.
+        view.Reveal(batch.Documents[0]);
+        Pump();
+        Assert.Same(batch.Documents[0], grid.Current);
+        Assert.False(grid.HasFilters);
+        Assert.False(clear.Visible);
+
+        grid.SetFilter(number, ["0000000001", "0000000002"]);
+        grid.SetFilter(currency, ["USD"]);
+        Assert.Empty(grid.Items);
+        SendKeys(grid, Keys.Control | Keys.Shift | Keys.L);
+        Assert.Equal(3, grid.Items.Count);
+    });
+
+    [Fact]
+    public void An_empty_cell_is_a_value_of_its_own_in_a_filter() => OnScreen(Purchases(), (view, batch) =>
+    {
+        var grid = Field<Grid<OperationDocument>>(view, "_documents");
+        int note = ColumnOf(grid, "Забележка");
+        Type(grid, note, 1, "има");
+        Assert.Equal([Grid<OperationDocument>.Blank, "има"], grid.FilterValues(note));
+
+        grid.SetFilter(note, [Grid<OperationDocument>.Blank]);
+        Assert.Equal([batch.Documents[0], batch.Documents[2]], grid.Items);
+    });
+
+    // ----- accounting dates -----
+
+    private static OperationBatch Dated()
+    {
+        var batch = Core.Formats.FormatReader.Read(new Core.Formats.Client1Format(),
+            [("фактури.xlsx", [new Client1Sheet()
+                .Invoice(1d, "Тест ООД", SupplierEik, SupplierVat, 10, 2, date: new DateTime(2026, 10, 5))
+                .Invoice(2d, "Тест ООД", SupplierEik, SupplierVat, 10, 2, date: new DateTime(2026, 10, 10))
+                .Invoice(3d, "Тест ООД", SupplierEik, SupplierVat, 10, 2, date: new DateTime(2026, 10, 20)).ToSheet()])],
+            new Core.Formats.Client1Format().Defaults());
+        new DocumentProcessor(new Core.Settings.ConverterOptions(new Core.Settings.ConverterSettings())).Process(batch);
+        return batch;
+    }
+
+    [Fact]
+    public void An_accounting_date_for_many_documents_is_never_before_one_of_them() => OnThread(() =>
+    {
+        var batch = Dated();
+        using var form = new AccountingDateForm(batch.Documents, batch.Documents, "по правилото");
+        Show(form);
+        var date = Field<DateTimePicker>(form, "_date");
+        Assert.Equal(new DateTime(2026, 10, 20), date.Value.Date);   // the latest of them
+
+        date.Value = new DateTime(2026, 10, 15);
+        Pump();
+        Assert.StartsWith("⚠ Счетоводната дата не може да предхожда документа.", Field<Label>(form, "_outcome").Text);
+        Click(form, "Задай");
+        Assert.Equal([("1", "15.10.2026"), ("2", "15.10.2026")], form.Changes.Select(c => (c.Document.Index, c.Date)));   // the third has it
+
+        Field<RadioButton>(form, "_ownDate").Checked = true;
+        Click(form, "Задай");
+        Assert.Empty(form.Changes);   // by the rule each has its own already
+
+        batch.Documents[0].TrySet(DocField.AccountingDate, "15.10.2026", out _);
+        Field<RadioButton>(form, "_rule").Checked = true;
+        Assert.Contains("отпада в 1 документ", Field<Label>(form, "_outcome").Text);
+        Click(form, "Задай");
+        Assert.Equal([("1", "")], form.Changes.Select(c => (c.Document.Index, c.Date)));
+    });
+
+    [Fact]
+    public void The_dates_are_set_from_the_toolbar_and_undone() => OnScreen(Dated(), (view, batch) =>
+    {
+        var grid = Field<Grid<OperationDocument>>(view, "_documents");
+        grid.SelectAll();
+        Pump();
+        WhenOpen<AccountingDateForm>(view, form =>
+        {
+            Field<DateTimePicker>(form, "_date").Value = new DateTime(2026, 10, 31);
+            Click(form, "Задай");
+        });
+        Click(view, "Сч. дата…");
+
+        Assert.All(batch.Documents, d => Assert.Equal(new DateTime(2026, 10, 31), d.AccountingDate));
+        Assert.True(view.HasUnsavedEdits);
+        Click(view, "Отмени");
+        Assert.Equal([5, 10, 20], batch.Documents.Select(d => d.AccountingDate!.Value.Day));
+    });
+
+    // ----- the settings of a client format -----
+
+    [Fact]
+    public void The_settings_of_a_format_are_checked_and_kept_in_the_database() => OnThread(() =>
+    {
+        var messages = new List<string>();
+        Dialogs.Instead = (heading, _) => messages.Add(heading);
+        var format = Core.Formats.ClientFormats.Find(Core.Formats.Client1Format.FormatId)!;
+        var app = NewApp();
+        using var form = new FormatSettingsForm(app, format);
+        Show(form);
+
+        var accounts = Field<Dictionary<string, TextBox>>(form, "_accounts");
+        accounts[Core.Formats.Client1Format.Goods].Text = "70 21 x";
+        Click(form, "Запази");
+        Assert.Equal(["Неправилна сметка – Стоки"], messages);
+        Assert.Null(form.Result);
+
+        accounts[Core.Formats.Client1Format.Goods].Text = "702 / 1";
+        Field<TextBox>(form, "_vat").Text = "4539";
+        Field<TextBox>(form, "_name").Text = "Магазин";
+        Field<ComboBox>(form, "_deal").SelectedIndex = 0;     // by the rules
+        Field<ComboBox>(form, "_rounding").SelectedIndex = 1;
+        Click(form, "Запази");
+        Assert.NotNull(form.Result);
+
+        var kept = new AppState(_settings).FormatSettingsOf(format);
+        Assert.Equal(("Магазин", "702/1", "7031", "4539", 0, false),
+            (kept.Name, kept.AccountOf(format.Amounts[0]), kept.AccountOf(format.Amounts[1]), kept.VatAccount, kept.DealType, kept.RoundEachAmount));
+
+        Click(form, "Стандартни");
+        Assert.Equal("7021", accounts[Core.Formats.Client1Format.Goods].Text);
+        Dialogs.Instead = null;
+    });
+
     // ----- operating -----
 
     private static ChecksForm Checks(WorkView view)
@@ -630,6 +900,22 @@ public sealed class InteractionTests : IDisposable
 
     private static IEnumerable<Control> All(Control parent) =>
         parent.Controls.Cast<Control>().SelectMany(c => All(c).Prepend(c));
+
+    /// <summary>Keys as Windows gives them to the control that has the focus.</summary>
+    private static void SendKeys(Control control, Keys keys)
+    {
+        var message = Message.Create(control.Handle, 0x0100, (nint)(keys & Keys.KeyCode), 0);
+        typeof(Control).GetMethod("ProcessCmdKey", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(control, [message, keys]);
+        Pump();
+    }
+
+    /// <summary>What the user does in a window that waits for an answer, once it is on the screen.</summary>
+    private static void WhenOpen<T>(Control from, Action<T> act) where T : Form => from.BeginInvoke(() =>
+    {
+        // Of this test: others run at the same time, each on its own thread.
+        if (Application.OpenForms.OfType<T>().FirstOrDefault(f => !f.InvokeRequired && f.Visible) is { } form) act(form);
+        else WhenOpen(from, act);
+    });
 
     private static T Field<T>(object owner, string name) where T : class =>
         Assert.IsAssignableFrom<T>(owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(owner));

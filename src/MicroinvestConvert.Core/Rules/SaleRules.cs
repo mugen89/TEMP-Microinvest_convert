@@ -11,6 +11,9 @@ namespace MicroinvestConvert.Core.Rules;
 /// </summary>
 internal static class SaleRules
 {
+    /// <summary>Why a line has the deal type its client format gives it.</summary>
+    public const string PresetWhy = "от настройките на формата";
+
     public static int DealTypeOf(LedgerBucket bucket) => bucket switch
     {
         LedgerBucket.Sale20 => DealTypes.Sale20,
@@ -28,6 +31,13 @@ internal static class SaleRules
     {
         foreach (var line in doc.Lines)
         {
+            if (line.PresetDealType is { } preset)
+            {
+                line.AutoDealType = preset;
+                line.Why = PresetWhy;
+                continue;
+            }
+
             line.AutoDealType = DealTypeOf(line.Bucket);
             line.Why = line.Bucket == LedgerBucket.SaleNoDiary
                 ? "няма стойност в колоните за дневника"
@@ -46,7 +56,8 @@ internal static class SaleRules
         var lines = doc.Lines.Where(l => l.Bucket == bucket).ToList();
         if (lines.Count == 0) return;
 
-        decimal @base = lines.Sum(l => l.Base), vat = lines.Sum(l => l.Vat);
+        // What is written is in cents: the amounts of a file with more decimals are compared so.
+        decimal @base = DocumentProcessor.Cents(lines.Sum(l => l.Base)), vat = DocumentProcessor.Cents(lines.Sum(l => l.Vat));
         var match = rates.Match(@base, vat, rate, rates.DocumentTolerance, onlyDeclared: true);
         groups.Add(new VatGroup
         {

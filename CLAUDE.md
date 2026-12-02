@@ -6,7 +6,8 @@ Guidance for Claude Code when working in this folder (its own git repository).
 
 A separate Windows program (C#, .NET 9, WinForms) that converts AI Accounting
 exports („Покупки", „Продажби", „Чуждестранни") into an import workbook for
-**Microinvest Делта Pro**. It is polished here, in iterations with an accountant; once the
+**Microinvest Делта Pro**. The tab „Други формати" reads the files of a client's own program, for now
+with a ready setup per client (`Core/Formats`, Client_1 first). It is polished here, in iterations with an accountant; once the
 conversion is approved the engine moves into the owner's web edition. Keep
 `MicroinvestConvert.Core` free of UI and Windows code so it can be copied there
 unchanged.
@@ -22,7 +23,9 @@ found in them, the scripts that check them) goes to `private/`, which git ignore
 - **The repository is PUBLIC.** Never commit client workbooks, names, ЕИК, VAT
   or invoice numbers, nor amounts copied from a client file. `.gitignore`
   excludes every workbook (also `Model.xls`, the vendor's sample). Tests build
-  their sheets in memory with invented data (`tests/.../TestSheet.cs`).
+  their sheets in memory with invented data (`tests/.../TestSheet.cs`, `Client1Sheet.cs`).
+  Invented means invented: a number typical of a client file – a fee, a rounding case
+  found in it – is a copy; the amount sweep of `private/checks` finds those.
 - **`Deal_Type.md` is the contract with the accountant.** A change of a deal
   type rule changes that file in the same commit (a test compares its table
   with `DealTypes`). It is in Bulgarian; every rule has a number and a source.
@@ -81,6 +84,15 @@ found in them, the scripts that check them) goes to `private/`, which git ignore
 - **The database is beside the .exe** and is never committed (`*.db`). The schema
   only grows: a new step at the end of `Database.Schema`, the old ones untouched. A
   client needs only a name.
+- **Client formats** (`Core/Formats`) are recognised by the words of their headers and
+  read by position. Their settings (`FormatSettings`, JSON in the database, key
+  `format.<Id>`) come before every other (`ConverterOptions.Format`); their deal type
+  replaces the rules (`LedgerLine.PresetDealType`) while the checks of the amounts stay.
+  A new one = a class + a line in `ClientFormats.All`. It carries the header words and
+  positions of a client's file, never its data; the client is `Client_<n>`, never a name.
+- **Undo:** every path that corrects a document calls `EditHistory.Begin` before the
+  change (grids: `BeforeEdit`; check pages: `ICheckHost.Begin`; the bulk strip; the date
+  dialog) and `WorkView.Edited` after it. Without Begin the change cannot be undone.
 - Protocols and other things put off are in `docs/Later.md`.
 - UI text is Bulgarian. Message boxes go through `Dialogs` (Bulgarian buttons).
 - Windows are laid out in code with table/flow panels at 96 DPI; every
@@ -91,7 +103,8 @@ found in them, the scripts that check them) goes to `private/`, which git ignore
 
 | Where | What |
 |---|---|
-| `Core/Source` | Excel reading (`WorkbookLoader`), recognition (`AiFile`), rows → documents (`AiReader`), column map (`AiColumns`) |
+| `Core/Source` | Excel reading (`WorkbookLoader`), recognition (`AiFile`), rows → documents (`AiReader`), column map (`AiColumns`), numbers that lost their zeros (`DocumentNumbers`) |
+| `Core/Formats` | the files of a client's own program: `IClientFormat`, `ClientFormats` (the list, recognition), `FormatReader` (several files → one batch), `FormatSettings`, `Client1Format` |
 | `Core/Model` | `OperationBatch` → `OperationDocument` → `LedgerLine` (one amount in one `LedgerBucket`, in the currency of its row); edits go through `TrySet` |
 | `Core/Exchange` | exchange rates: the page, the source, which days to ask for, one download (`docs/Currency.md`) |
 | `Core/Rules` | `DocumentProcessor` (run again after every edit), `PurchaseRules`, `SaleRules`, `ForeignRules`, `VatRates`, `VatCorrections`, accounts, dates, partners |
@@ -100,25 +113,27 @@ found in them, the scripts that check them) goes to `private/`, which git ignore
 | `Data` | the database: `Database` (schema), `RateStore`, `ClientStore`, `SettingStore` |
 | `Core/Checks` | `CheckCatalog`: every check, its meaning, severity and the fields that answer it |
 | `App` | `AppState` (settings, clients, rates), `RatesService` (when rates are downloaded, and who is told) |
-| `App/Forms` | `MainForm` (start window, `IHub`), `ModuleCard`, `ModuleForm` (one window per module), `WorkView` (3 files), `RatesForm`, `ClientsForm`, `SettingsForm`, `UpdateForm` |
+| `App/Forms` | `MainForm` (start window: tabs AI Accounting and „Други формати", `IHub`), `ModuleCard`, `FormatCard`, `ModuleForm` (one window per module or format), `WorkView` (3 files), `EditHistory` (undo), `AccountingDateForm`, `FormatSettingsForm`, `RatesForm`, `ClientsForm`, `SettingsForm`, `UpdateForm` |
 | `App/Forms/Checks` | `ChecksForm` and its pages; they talk to the opened file through `ICheckHost` |
-| `App/Ui` | `Grid<T>`, `FileDrop` (dropping files), `Controls`, `Theme` |
+| `App/Ui` | `Grid<T>` (Excel-like editing, filters), `FileDrop` (dropping files), `Controls` (`Dialogs`), `Theme` |
 | `App/Updates` | `UpdateService` (GitHub releases), `UpdateInstaller` (swap of the running .exe, kept versions), `Changelog` (CHANGELOG.md inside the program, for „Какво е ново" after an update) |
 
-A new input format only has to produce an `OperationBatch`.
+A new input format only has to produce an `OperationBatch`; the file of a client is a class in
+`Core/Formats` and a line in `ClientFormats.All`.
 
 ## Build, check, release
 
 ```
 dotnet test
 dotnet run --project src/MicroinvestConvert.App
-dotnet run --project tools/MicroinvestConvert.Cli -- <file> --rows --issues [--out x.xls] [--no-diary 1|3|skip] [--vat total|account] [--rates x.db]
+dotnet run --project tools/MicroinvestConvert.Cli -- <file> [<file> …] --rows --issues [--out x.xls] [--no-diary 1|3|skip] [--vat total|account] [--rates x.db] [--deal N] [--file-total]
 dotnet run --project tools/MicroinvestConvert.Cli -- rates x.db 01.01.2026
 dotnet publish src/MicroinvestConvert.App -p:PublishProfile=win-x64
 ```
 
 Run the tests alone: the windows of other programs starting meanwhile (a build, a
-publish) have made window tests wait for 60 seconds and fail.
+publish) have made window tests wait for 60 seconds and fail. The test windows take
+the keyboard: what is typed on the computer meanwhile lands in them.
 
 Pictures of every window (no client data leaves the machine):
 set `MICONVERT_SHOTS=<folder>`, `MICONVERT_FILES=<file>|<file>` and

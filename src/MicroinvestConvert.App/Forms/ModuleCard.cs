@@ -75,7 +75,7 @@ internal sealed class ModuleCard : TableLayoutPanel
     public void ShowState(ModuleForm? window)
     {
         bool open = window is { Batch: not null };
-        _state.Text = open ? Path.GetFileName(window!.Batch!.SourcePath) + (window.HasUnsavedEdits ? "  · незаписани корекции" : "") : "";
+        _state.Text = open ? window!.Batch!.SourceNames + (window.HasUnsavedEdits ? "  · незаписани корекции" : "") : "";
         _window.Text = open ? "Покажи прозореца" : "Отвори прозореца";
     }
 }

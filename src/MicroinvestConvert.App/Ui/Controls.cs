@@ -347,6 +347,15 @@ internal static class Dialogs
         return ShowPage(owner, page) == accept;
     }
 
+    /// <summary>The index of the chosen button; -1 when the window was closed. The last one should be „Отказ".</summary>
+    public static int Choose(IWin32Window? owner, string heading, string text, params string[] buttons)
+    {
+        var page = Page(heading, text, TaskDialogIcon.None);
+        var choices = buttons.Select(b => new TaskDialogButton(b)).ToList();
+        foreach (var choice in choices) page.Buttons.Add(choice);
+        return choices.IndexOf(ShowPage(owner, page));
+    }
+
     private static TaskDialogPage Page(string heading, string text, TaskDialogIcon icon) => new()
     {
         Caption = AppInfo.Name,
@@ -363,12 +372,16 @@ internal static class Dialogs
     [ThreadStatic]
     internal static Action<string, string>? Instead;
 
+    /// <summary>For the tests: the button pressed instead of the user, counted from 0; null, or one it does not have, = the last.</summary>
+    [ThreadStatic]
+    internal static int? Press;
+
     private static TaskDialogButton ShowPage(IWin32Window? owner, TaskDialogPage page)
     {
         if (Instead is { } instead)
         {
             instead(page.Heading ?? "", page.Text ?? "");
-            return page.Buttons[^1];
+            return page.Buttons[Math.Min(Press ?? int.MaxValue, page.Buttons.Count - 1)];
         }
 
         return owner != null ? TaskDialog.ShowDialog(owner, page) : TaskDialog.ShowDialog(page);

@@ -249,6 +249,7 @@ internal sealed class AllChecksPage : CheckPage
             if (f.Issue.Reviewed || !f.Document.Export) style.ForeColor = Theme.Excluded;
             if (!_findings.Columns[column].ReadOnly && column > 1) style.BackColor = Palette.Soft;
         };
+        _findings.BeforeEdit += rows => Host.Begin(rows.Select(r => r.Document));
         _findings.Edited += rows =>
         {
             var documents = rows.Select(r => r.Document).Distinct().ToList();
@@ -359,6 +360,7 @@ internal sealed class AllChecksPage : CheckPage
         var chosen = _findings.SelectedItems();
         if (chosen.Count == 0) return;
         string value = _deal.SelectedIndex <= 0 ? "" : _deal.Text;
+        Host.Begin(Documents(chosen));
         foreach (var f in chosen) f.Document.Lines.ForEach(l => l.TrySet(LineField.DealType, value, out _));
         Host.Edited(Documents(chosen));
     }
@@ -366,6 +368,7 @@ internal sealed class AllChecksPage : CheckPage
     private void Include(bool include)
     {
         var chosen = _findings.SelectedItems();
+        Host.Begin(Documents(chosen));
         foreach (var f in chosen) f.Document.Export = include;
         if (chosen.Count > 0) Host.Edited(Documents(chosen));
     }

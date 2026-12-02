@@ -1,14 +1,16 @@
 using MicroinvestConvert.App.Ui;
 using MicroinvestConvert.App.Updates;
+using MicroinvestConvert.Core.Formats;
 using MicroinvestConvert.Core.Model;
 using MicroinvestConvert.Core.Source;
 
 namespace MicroinvestConvert.App.Forms;
 
 /// <summary>
-/// The start window: one card per module, the last files, settings and updates. Every module
-/// opens in a window of its own, which belongs to this one – so the program has one button on
-/// the taskbar, and minimising or closing this window takes the others with it.
+/// The start window: one card per module – the exports of AI Accounting on one tab, the files of
+/// clients' own programs („Други формати“) on another – the last files, settings and updates.
+/// Every module opens in a window of its own, which belongs to this one – so the program has one
+/// button on the taskbar, and minimising or closing this window takes the others with it.
 /// </summary>
 internal sealed class MainForm : AppForm, IHub
 {
@@ -25,6 +27,10 @@ internal sealed class MainForm : AppForm, IHub
     private readonly UpdateService _updates;
     private readonly Dictionary<OperationKind, ModuleForm> _windows = [];
     private readonly Dictionary<OperationKind, ModuleCard> _cards = [];
+    private readonly Dictionary<string, ModuleForm> _formatWindows = [];   // by the Id of the format
+    private readonly List<FormatCard> _formatCards = [];
+    private readonly TabControl _tabs = new() { Dock = DockStyle.Fill, Padding = new Point(12, 5), Margin = Padding.Empty };
+    private const string FormatsTab = "formats";
     private readonly MessageBar _news = new(Color.FromArgb(255, 244, 214), Theme.WarningInk);
     private readonly MessageBar _updated = new(Palette.Purchases.Soft, Theme.OkInk);
     private readonly MessageBar _database = new(Theme.ErrorBack, Theme.ErrorInk);
@@ -87,7 +93,7 @@ internal sealed class MainForm : AppForm, IHub
 
         var title = Make.Label(AppInfo.Name, font: Theme.Title);
         title.Margin = new Padding(3, 3, 3, 3);
-        var subtitle = Make.Label("AI Accounting → Microinvest Делта Pro", Theme.Muted);
+        var subtitle = Make.Label("Импорт в Microinvest Делта Pro", Theme.Muted);
         subtitle.Margin = new Padding(8, 9, 3, 3);
         subtitle.AutoSize = false;         // a narrow window cuts it, not the buttons
         subtitle.AutoEllipsis = true;
@@ -133,6 +139,33 @@ internal sealed class MainForm : AppForm, IHub
             cards.Controls.Add(card, i, 0);
         }
 
+        // Приходи and разходи apart, as in the other converters of the office.
+        OperationKind[] sides = [OperationKind.Sale, OperationKind.Purchase];
+        var formats = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = sides.Length, RowCount = 1, Margin = Padding.Empty };
+        formats.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        foreach (var side in sides)
+        {
+            var card = new FormatCard(side, [.. ClientFormats.Of(side)], TitleOf);
+            card.OpenRequested += ShowFormat;
+            card.PickRequested += format => PickFormatFiles(format, this);
+            card.FilesDropped += (format, files) => OpenFormatFiles(files, format, this);
+            card.SettingsRequested += format => ShowFormatSettings(this, format);
+            card.SetupChanged += ModuleChanged;
+            _formatCards.Add(card);
+
+            formats.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / sides.Length));
+            formats.Controls.Add(card);
+        }
+
+        _tabs.TabPages.Add(Tab("AI Accounting", cards));
+        _tabs.TabPages.Add(Tab("Други формати", formats));
+        _tabs.SelectedIndex = App.Settings.StartTab == FormatsTab ? 1 : 0;
+        _tabs.SelectedIndexChanged += (_, _) =>
+        {
+            App.Settings.StartTab = _tabs.SelectedIndex == 1 ? FormatsTab : "";
+            App.Save();
+        };
+
         var hint = Make.Label("Може да пуснете файла и където и да е върху прозореца – видът му се разпознава сам.", Theme.Muted);
         hint.Margin = new Padding(6, 4, 3, 10);
         _recentTitle.Margin = new Padding(6, 4, 3, 4);
@@ -146,11 +179,18 @@ internal sealed class MainForm : AppForm, IHub
         page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        page.Controls.Add(cards, 0, 0);
+        page.Controls.Add(_tabs, 0, 0);
         page.Controls.Add(hint, 0, 1);
         page.Controls.Add(_recentTitle, 0, 2);
         page.Controls.Add(_recent, 0, 3);
         return page;
+    }
+
+    private static TabPage Tab(string title, Control content)
+    {
+        var tab = new TabPage(title) { BackColor = Theme.Window, Padding = new Padding(2, 6, 2, 2) };
+        tab.Controls.Add(content);
+        return tab;
     }
 
     // The days there are exchange rates for. Failures of the download are not shown here.
@@ -215,7 +255,7 @@ internal sealed class MainForm : AppForm, IHub
     // A low window shows fewer of them: the places to drop a file come first.
     private void FitRecent()
     {
-        const int RestOfWindow = 472, OneFile = 26;   // at 96 DPI
+        const int RestOfWindow = 508, OneFile = 26;   // at 96 DPI
         int fit = Math.Clamp((ClientSize.Height * 96 / DeviceDpi - RestOfWindow) / OneFile, 1, 5);
         for (int i = 0; i < _recent.Controls.Count; i++) _recent.Controls[i].Visible = i < fit;
     }
@@ -259,16 +299,21 @@ internal sealed class MainForm : AppForm, IHub
     {
         if (IsDisposed) return;
         foreach (var (kind, card) in _cards) card.ShowState(_windows.GetValueOrDefault(kind));
+        foreach (var card in _formatCards) card.ShowState(card.Format is { } format ? _formatWindows.GetValueOrDefault(format.Id) : null);
     }
 
+    private IEnumerable<ModuleForm> AllWindows => _windows.Values.Concat(_formatWindows.Values);
+
     /// <summary>
-    /// Opens files, each in the window of its kind. <paramref name="expected"/> is the module the
-    /// user pointed at; another kind is opened after a question.
+    /// Opens files, each in the window of its kind; the files of a client format together, in the
+    /// window of the format. <paramref name="expected"/> is the module the user pointed at; another
+    /// kind is opened after a question.
     /// </summary>
     public void OpenFiles(IReadOnlyList<string> paths, OperationKind? expected, Form asker)
     {
         var opened = new HashSet<OperationKind>();
         var problems = new List<string>();
+        var formats = new List<(IClientFormat Format, List<FormatFile> Files)>();
 
         foreach (string path in paths)
         {
@@ -277,7 +322,18 @@ internal sealed class MainForm : AppForm, IHub
             Cursor.Current = Cursors.WaitCursor;
             try
             {
-                batch = AiReader.Read(path);
+                var sheets = WorkbookLoader.Load(path);
+
+                // A file of a client's program is never an export of AI Accounting.
+                if (ClientFormats.Detect(sheets) is { } format)
+                {
+                    var group = formats.FirstOrDefault(g => g.Format == format);
+                    if (group.Format == null) formats.Add(group = (format, []));
+                    group.Files.Add(new FormatFile(path, sheets));
+                    continue;
+                }
+
+                batch = AiReader.Read(sheets, path);
             }
             catch (ConvertException ex)
             {
@@ -299,6 +355,19 @@ internal sealed class MainForm : AppForm, IHub
             else Open(batch, path);
         }
 
+        foreach (var (format, files) in formats)
+        {
+            string where = FormatTitle(format);
+            bool one = files.Count == 1;
+            if (expected is { } wanted && files.Count == paths.Count &&
+                !Dialogs.Ask(asker, $"{(one ? "Това е файл" : "Това са файлове")} за „{where}“",
+                    $"Избрахте „{wanted.Title()}“, а {(one ? "файлът е" : "файловете са")} от „Други формати“ – {format.Description}. " +
+                    $"Да {(one ? "го" : "ги")} отворя ли в „{where}“?", $"Отвори в „{where}“", "Отказ"))
+                return;
+
+            if (OpenFormat(format, files, asker) is { } problem) problems.Add(problem);
+        }
+
         if (problems.Count > 0)
             Dialogs.Warning(asker, paths.Count > 1 ? "Не всички файлове са отворени" : "Файлът не може да бъде обработен",
                 string.Join("\n\n", problems));
@@ -315,6 +384,174 @@ internal sealed class MainForm : AppForm, IHub
 
         window.Show(batch);
         ShowModule(batch.Kind);
+    }
+
+    // ----- client formats („Други формати“) -----
+
+    /// <summary>A file read, before it is known what it is.</summary>
+    private sealed record FormatFile(string Path, IReadOnlyList<Core.Source.SheetData> Sheets);
+
+    private string TitleOf(IClientFormat format) => ClientFormats.Title(format, App.FormatSettingsOf(format));
+
+    /// <summary>„Приходи · Client_1“.</summary>
+    private string FormatTitle(IClientFormat format) => $"{FormatSides.Title(format.Kind)} · {TitleOf(format)}";
+
+    private void ShowFormat(IClientFormat format)
+    {
+        var window = FormatWindowOf(format);
+        if (!window.Visible) window.Show(this);
+        window.Activate();
+    }
+
+    private ModuleForm FormatWindowOf(IClientFormat format)
+    {
+        if (_formatWindows.TryGetValue(format.Id, out var open)) return open;
+
+        var window = new ModuleForm(this, format.Kind, _windows.Count + _formatWindows.Count, format);
+        window.FormClosed += (_, _) =>
+        {
+            _formatWindows.Remove(format.Id);
+            ModuleChanged();
+        };
+        _formatWindows[format.Id] = window;
+        return window;
+    }
+
+    private void PickFormatFiles(IClientFormat format, Form asker)
+    {
+        var paths = ExcelFiles.PickMany(asker, "Файлове – " + FormatTitle(format));
+        if (paths.Count > 0) OpenFormatFiles(paths, format, asker);
+    }
+
+    /// <summary>
+    /// Opens files of a format: together they are one file for Делта Pro. When one of them cannot
+    /// be read, or is not a file of the format, none is opened – a part would be easy to miss.
+    /// </summary>
+    public void OpenFormatFiles(IReadOnlyList<string> paths, IClientFormat format, Form asker)
+    {
+        var files = new List<FormatFile>();
+        Cursor.Current = Cursors.WaitCursor;
+        try
+        {
+            foreach (string path in paths)
+            {
+                try
+                {
+                    files.Add(new FormatFile(path, WorkbookLoader.Load(path)));
+                }
+                catch (ConvertException ex)
+                {
+                    Dialogs.Warning(asker, paths.Count > 1 ? "Файловете не са отворени" : "Файлът не е отворен",
+                        paths.Count > 1 ? $"{Path.GetFileName(path)}: {ex.Message}" : ex.Message);
+                    return;
+                }
+            }
+        }
+        finally
+        {
+            Cursor.Current = Cursors.Default;
+        }
+
+        if (OpenFormat(format, files, asker) is { } problem)
+            Dialogs.Warning(asker, files.Count > 1 ? "Файловете не са отворени" : "Файлът не е отворен", problem);
+    }
+
+    /// <summary>Opens files of a format in its window; what went wrong, or null.</summary>
+    private string? OpenFormat(IClientFormat format, List<FormatFile> files, Form asker)
+    {
+        files = [.. files.DistinctBy(f => Path.GetFullPath(f.Path), StringComparer.OrdinalIgnoreCase)];
+
+        // New files beside the open ones: together, or instead of them.
+        if (_formatWindows.GetValueOrDefault(format.Id) is { Batch: { } open } window)
+        {
+            var known = open.Sources.Select(Path.GetFullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (files.All(f => !known.Contains(Path.GetFullPath(f.Path))))
+            {
+                bool one = open.Sources.Count == 1;
+                int answer = Dialogs.Choose(asker, $"В „{window.Title}“ {(one ? "е отворен" : "са отворени")} {open.SourceNames}",
+                    "Новите файлове могат да се добавят към тях: всички се прочитат наново и стават един файл за Делта Pro.",
+                    "Добави към отворените", "Отвори само новите", "Отказ");
+                if (answer is not (0 or 1)) return null;
+                if (answer == 0)
+                {
+                    try
+                    {
+                        files = [.. open.Sources.Select(p => new FormatFile(p, WorkbookLoader.Load(p))), .. files];
+                    }
+                    catch (ConvertException ex)
+                    {
+                        return ex.Message;
+                    }
+                }
+            }
+        }
+
+        OperationBatch batch;
+        Cursor.Current = Cursors.WaitCursor;
+        try
+        {
+            batch = FormatReader.Read(format, [.. files.Select(f => (f.Path, f.Sheets))], App.FormatSettingsOf(format));
+        }
+        catch (ConvertException ex)
+        {
+            return ex.Message;
+        }
+        finally
+        {
+            Cursor.Current = Cursors.Default;
+        }
+
+        var target = FormatWindowOf(format);
+        if (!target.LeaveWork()) return null;
+
+        foreach (var file in Enumerable.Reverse(files)) App.Settings.AddRecent(file.Path);
+        App.Save();
+        RefreshRecent();
+
+        target.Show(batch);
+        ShowFormat(format);
+        return null;
+    }
+
+    public void ShowFormatSettings(Form asker, IClientFormat format)
+    {
+        using var form = new FormatSettingsForm(App, format);
+        if (form.ShowDialog(asker) != DialogResult.OK) return;
+
+        foreach (var card in _formatCards) card.Rename(TitleOf);
+        if (_formatWindows.GetValueOrDefault(format.Id) is { } window)
+        {
+            window.RefreshTitle();
+            if (window.Batch is { } batch) ReadAgain(window, format, batch.Sources, asker);
+        }
+
+        App.RaiseSettingsChanged();
+        ModuleChanged();
+    }
+
+    // The accounts, the texts and the deal type of a format are taken when its files are read.
+    private void ReadAgain(ModuleForm window, IClientFormat format, IReadOnlyList<string> paths, Form asker)
+    {
+        if (window.HasUnsavedEdits &&
+            !Dialogs.Ask(asker, "Да прочета ли файловете наново?",
+                "Сметките, основанието и видът сделка се вземат при прочитане на файловете. Ако ги прочета наново, " +
+                "корекциите в отворените ще се загубят; иначе новите настройки ще важат при следващото им отваряне.",
+                "Прочети наново", "Запази корекциите", warning: true))
+            return;
+
+        Cursor.Current = Cursors.WaitCursor;
+        try
+        {
+            window.Show(FormatReader.Read(format, paths, App.FormatSettingsOf(format)));
+        }
+        catch (ConvertException ex)
+        {
+            Dialogs.Warning(asker, "Файловете не можаха да бъдат прочетени наново", ex.Message);
+        }
+        finally
+        {
+            Cursor.Current = Cursors.Default;
+        }
     }
 
     // ----- settings, deal types, updates -----
@@ -353,7 +590,7 @@ internal sealed class MainForm : AppForm, IHub
 
     private void ShowUpdates()
     {
-        if (_windows.Values.Any(w => w.HasUnsavedEdits) &&
+        if (AllWindows.Any(w => w.HasUnsavedEdits) &&
             !Dialogs.Ask(this, "Има незаписани корекции", "При обновяване програмата се рестартира и корекциите ще се загубят.",
                 "Продължи", "Отказ", warning: true))
             return;
@@ -443,6 +680,14 @@ internal sealed class MainForm : AppForm, IHub
         base.OnKeyDown(e);
         if (e.KeyData != (Keys.Control | Keys.O)) return;
         e.Handled = true;
-        if (ExcelFiles.Pick(this) is { } path) OpenFiles([path], null, this);
+        if (_tabs.SelectedIndex == 1)
+        {
+            var paths = ExcelFiles.PickMany(this, "Файлове – Други формати");
+            if (paths.Count > 0) OpenFiles(paths, null, this);
+        }
+        else if (ExcelFiles.Pick(this) is { } path)
+        {
+            OpenFiles([path], null, this);
+        }
     }
 }

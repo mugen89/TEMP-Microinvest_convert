@@ -29,6 +29,18 @@ internal static class ExcelFiles
         return dialog.ShowDialog(owner) == DialogResult.OK ? dialog.FileName : null;
     }
 
+    /// <summary>One or more files at once; none when nothing was chosen.</summary>
+    public static IReadOnlyList<string> PickMany(IWin32Window? owner, string title)
+    {
+        using var dialog = new OpenFileDialog
+        {
+            Title = title,
+            Multiselect = true,
+            Filter = "Excel (*.xlsx; *.xls; *.xlsm)|*.xlsx;*.xls;*.xlsm|Всички файлове|*.*",
+        };
+        return dialog.ShowDialog(owner) == DialogResult.OK ? dialog.FileNames : [];
+    }
+
     /// <summary>In tests: what is answered instead of asking – the suggested name → the path. Per thread, because tests run side by side.</summary>
     [ThreadStatic]
     internal static Func<string, string?>? PickToSaveInstead;
@@ -159,7 +171,7 @@ internal sealed class DropZone : TableLayoutPanel
     /// <summary>The button.</summary>
     public event Action? PickRequested;
 
-    public DropZone(Palette palette, string title, string hint, bool large)
+    public DropZone(Palette palette, string title, string hint, bool large, string pick = "Избери файл…")
     {
         _palette = palette;
         DoubleBuffered = true;
@@ -178,11 +190,11 @@ internal sealed class DropZone : TableLayoutPanel
         };
         var heading = Make.Label(title, palette.AccentDark, large ? Theme.Title : Theme.Heading);
         var text = Make.Label(hint, Theme.Muted);
-        var pick = new FlatButton("Избери файл…", ButtonLook.Primary);
-        pick.Use(palette);
-        pick.Click += (_, _) => PickRequested?.Invoke();
+        var button = new FlatButton(pick, ButtonLook.Primary);
+        button.Use(palette);
+        button.Click += (_, _) => PickRequested?.Invoke();
 
-        Control[] parts = [arrow, heading, text, pick];
+        Control[] parts = [arrow, heading, text, button];
         RowCount = parts.Length + 2;
         RowStyles.Add(new RowStyle(SizeType.Percent, 50));
         for (int i = 0; i < parts.Length; i++)

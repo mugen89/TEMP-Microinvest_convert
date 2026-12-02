@@ -1,4 +1,5 @@
 using MicroinvestConvert.Core.Exchange;
+using MicroinvestConvert.Core.Formats;
 using MicroinvestConvert.Core.Model;
 using MicroinvestConvert.Core.Settings;
 using MicroinvestConvert.Data;
@@ -11,6 +12,8 @@ internal sealed class AppState : IDisposable
     private const string ClientsTakenKey = "clients.taken";
 
     private readonly SettingsStore _store;
+    private readonly SettingStore? _settingStore;
+    private readonly Dictionary<string, FormatSettings> _formats = [];
 
     public SettingsFile Settings { get; private set; }
 
@@ -44,7 +47,7 @@ internal sealed class AppState : IDisposable
         Settings = _store.Load();
 
         var database = OpenDatabase(databasePaths ?? [Path.Combine(Path.GetDirectoryName(settingsPath)!, Database.FileName)]);
-        var settings = database != null ? new SettingStore(database) : null;
+        var settings = _settingStore = database != null ? new SettingStore(database) : null;
         Clients = LoadClients(database != null ? new ClientStore(database) : null, settings);
         Rates = new RatesService(database != null ? new RateStore(database) : null, settings, rateSource ?? new KikInfoSource(), pause);
     }
@@ -93,7 +96,41 @@ internal sealed class AppState : IDisposable
     }
 
     /// <summary>The settings in force for a file.</summary>
-    public ConverterOptions OptionsFor(OperationBatch batch) => new(Settings.General, Clients.Find(batch.ClientEik, batch.ClientName));
+    public ConverterOptions OptionsFor(OperationBatch batch) => new(Settings.General, Clients.Find(batch.ClientEik, batch.ClientName),
+        ClientFormats.Find(batch.FormatId) is { } format ? FormatSettingsOf(format) : null);
+
+    // ----- client formats -----
+
+    private static string FormatKey(IClientFormat format) => "format." + format.Id;
+
+    /// <summary>
+    /// The settings of a client format: what was saved, otherwise its defaults. They are kept in
+    /// the database, beside the exchange rates (an older version of the program leaves them be).
+    /// </summary>
+    public FormatSettings FormatSettingsOf(IClientFormat format)
+    {
+        if (_formats.TryGetValue(format.Id, out var known)) return known;
+
+        string? json = null;
+        try
+        {
+            json = _settingStore?.Get(FormatKey(format));
+        }
+        catch (DatabaseException)
+        {
+            // Unreadable: the defaults, as without a database.
+        }
+
+        return _formats[format.Id] = FormatSettings.FromJson(json, format.Defaults());
+    }
+
+    /// <summary>Saves the settings of a client format. A failure is reported, never thrown.</summary>
+    public string? Save(IClientFormat format, FormatSettings settings)
+    {
+        _formats[format.Id] = settings;
+        if (_settingStore is not { } store) return "Няма база данни – настройките важат, докато програмата е отворена.";
+        return Try(() => store.Set(FormatKey(format), settings.ToJson()));
+    }
 
     /// <summary>Saves the settings. A failure is reported, never thrown.</summary>
     public string? Save()

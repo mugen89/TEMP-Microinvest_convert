@@ -11,6 +11,9 @@ internal interface ICheckHost
     OperationBatch Batch { get; }
     ConverterOptions Options { get; }
 
+    /// <summary>Documents are about to be corrected: how they are now is kept for „Отмени“.</summary>
+    void Begin(IEnumerable<OperationDocument> documents);
+
     /// <summary>Documents were corrected: they are calculated again and shown everywhere.</summary>
     void Edited(IReadOnlyList<OperationDocument> documents);
 

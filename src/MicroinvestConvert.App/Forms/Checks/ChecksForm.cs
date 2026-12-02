@@ -17,7 +17,7 @@ internal sealed class ChecksForm : AppForm
     public ChecksForm(ICheckHost host)
     {
         _host = host;
-        Text = $"Проверки – {host.Batch.Kind.Title()} – {Path.GetFileName(host.Batch.SourcePath)}";
+        Text = $"Проверки – {(host.Batch.FormatId.Length > 0 ? host.Batch.ClientName : host.Batch.Kind.Title())} – {host.Batch.SourceNames}";
         AsDialog(1380, 720, 1060, 480);
         StartPosition = FormStartPosition.Manual;
 

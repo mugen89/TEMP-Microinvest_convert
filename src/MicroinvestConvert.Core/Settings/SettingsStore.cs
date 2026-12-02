@@ -23,6 +23,9 @@ public sealed class SettingsFile
     public bool CheckForUpdates { get; set; } = true;
     public List<string> RecentFiles { get; set; } = [];
 
+    /// <summary>The tab of the start window chosen last: empty – AI Accounting, „formats" – „Други формати".</summary>
+    public string StartTab { get; set; } = "";
+
     public void AddRecent(string path)
     {
         RecentFiles.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));

@@ -1,4 +1,5 @@
 using MicroinvestConvert.Core.Checks;
+using MicroinvestConvert.Core.Formats;
 using MicroinvestConvert.Core.Model;
 using MicroinvestConvert.Core.Nomenclature;
 using MicroinvestConvert.Core.Values;
@@ -143,22 +144,33 @@ public sealed class ClientSettings
     public Dictionary<string, string> AccountCurrencies { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
-/// <summary>The settings in force for one file: the general ones with the exceptions of its client on top.</summary>
+/// <summary>
+/// The settings in force for one file: the general ones with the exceptions of its client on top,
+/// and for the file of a client format (Core/Formats) the settings of that format above all.
+/// </summary>
 public sealed class ConverterOptions
 {
     public ConverterSettings General { get; }
     public ClientSettings? Client { get; }
 
-    public ConverterOptions(ConverterSettings general, ClientSettings? client = null)
+    /// <summary>The settings of the client format the file was read with; null for an AI Accounting export.</summary>
+    public FormatSettings? Format { get; }
+
+    public ConverterOptions(ConverterSettings general, ClientSettings? client = null, FormatSettings? format = null)
     {
         General = general;
         Client = client;
+        Format = format;
     }
 
     public static ConverterOptions Default => new(new ConverterSettings());
 
-    public string PurchaseVatAccount => Pick(Client?.PurchaseVatAccount, General.PurchaseVatAccount);
-    public string SaleVatAccount => Pick(Client?.SaleVatAccount, General.SaleVatAccount);
+    // A format reads the files of one side only, so its one account stands for both.
+    public string PurchaseVatAccount => Pick(Format?.VatAccount, Pick(Client?.PurchaseVatAccount, General.PurchaseVatAccount));
+    public string SaleVatAccount => Pick(Format?.VatAccount, Pick(Client?.SaleVatAccount, General.SaleVatAccount));
+
+    /// <summary>How the VAT is split in column A.</summary>
+    public VatLines VatLines => Format?.VatLines ?? General.VatLines;
 
     /// <summary>For a document paid in cash, when the file has no cash account.</summary>
     public string DefaultCashAccount => Pick(Client?.CashAccount, General.DefaultCashAccount);

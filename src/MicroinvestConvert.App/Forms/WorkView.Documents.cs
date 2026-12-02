@@ -18,12 +18,15 @@ internal sealed partial class WorkView
     private readonly ComboBox _bulkField = Make.Combo(165);
     private readonly ComboBox _bulkValue = Make.Combo(225);
     private readonly FlatButton _bulkSet = new("Задай");
+    private readonly FlatButton _undo = new("Отмени", ButtonLook.Quiet);
+    private readonly FlatButton _clearFilters = new("", ButtonLook.Quiet);
     private List<(string Label, DocField? Field)> _bulkFields = [];
 
     private void BuildDocuments()
     {
         _documents.Use(_palette);
         _documents.SetHeights(26, 30);
+        _documents.Filterable = true;
 
         _documents.AddColumn(new()
         {
@@ -87,6 +90,9 @@ internal sealed partial class WorkView
 
         _documents.Columns[3].Frozen = true;
         _documents.StyleCell = StyleDocument;
+        _documents.BeforeEdit += _history.Begin;
+        _documents.UndoRequested += Undo;
+        _documents.FiltersChanged += RefreshFilters;
         _documents.Edited += Edited;
         _documents.SortRequested += RefreshDocuments;
         _documents.CurrentCellChanged += (_, _) => RefreshDetails();
@@ -292,8 +298,19 @@ internal sealed partial class WorkView
         all.Use(_palette);
         all.Click += (_, _) => { _documents.SelectAll(); _documents.Focus(); };
 
+        _undo.Use(_palette);
+        _undo.Enabled = false;
+        _undo.Click += (_, _) => Undo();
+        _history.Changed += () => _undo.Enabled = _history.CanUndo;
+        _tips.SetToolTip(_undo, $"Ctrl+Z – връща последната корекция в този прозорец (до {EditHistory.Steps} назад).");
+        _clearFilters.Use(_palette);
+        _clearFilters.Visible = false;
+        _clearFilters.Click += (_, _) => _documents.ClearFilters();
+        _tips.SetToolTip(_clearFilters, "Ctrl+Shift+L. Филтърът на колона се задава от фунията вдясно в заглавието ѝ.");
+
         _selected.Margin = new Padding(6, 8, 6, 3);
-        var strip = Make.Flow(_selected, _bulkField, _bulkValue, _bulkSet, Make.Gap(4), include, exclude, revert, all);
+        var strip = Make.Flow(_selected, _bulkField, _bulkValue, _bulkSet, Make.Gap(4), include, exclude, revert, all,
+            Make.Gap(4), _undo, _clearFilters);
         strip.Padding = new Padding(0, 0, 0, 3);
         return strip;
     }
@@ -350,6 +367,7 @@ internal sealed partial class WorkView
         }
 
         var errors = new List<string>();
+        _history.Begin(chosen);
         foreach (var doc in chosen)
         {
             string error = "";
@@ -366,6 +384,7 @@ internal sealed partial class WorkView
     private void BulkExport(bool export)
     {
         var chosen = _documents.SelectedItems();
+        _history.Begin(chosen);
         foreach (var doc in chosen) doc.Export = export;
         if (chosen.Count > 0) Edited(chosen);
     }
@@ -377,11 +396,19 @@ internal sealed partial class WorkView
         if (!Dialogs.Ask(this, "Да върна ли стойностите от файла?", $"Корекциите в {Fmt.Documents(chosen.Count)} ще се загубят.",
                 "Върни от файла", "Отказ", warning: true))
             return;
+        _history.Begin(chosen);
         foreach (var doc in chosen) doc.Revert();
         Edited(chosen);
     }
 
     private void RefreshDocuments() => _documents.SetRows(Batch.Documents.Where(Matches));
+
+    private void RefreshFilters()
+    {
+        _clearFilters.Text = "✕ Филтър: " + string.Join(", ", _documents.FilteredColumns);
+        _clearFilters.Visible = _documents.HasFilters;
+        RefreshBulk();
+    }
 
     private void RefreshBulk()
     {

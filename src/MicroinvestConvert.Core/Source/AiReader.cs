@@ -114,7 +114,7 @@ public static partial class AiReader
             CounterAccount = Text(columns.CounterAccount),
         };
 
-        doc.Number = ReadNumber(sheet.Cell(row, C.DocNumber), doc);
+        doc.Number = DocumentNumbers.Read(sheet.Cell(row, C.DocNumber), doc);
 
         var byText = DocumentTypes.Find(rawType);
         if (byText != null && code is 1 or 2 or 3 && byText.ShortName != DocumentTypes.FromSource("", code))
@@ -142,19 +142,6 @@ public static partial class AiReader
 
         var vat = PartnerIdentity.Parse(CellValues.Norm(file.Sheet.Cell(row, file.Columns.VatId)));
         return new PartnerIdentity(id.Eik.Length > 0 ? id.Eik : vat.Eik, vat.VatNumber.Length > 0 ? vat.VatNumber : id.VatNumber);
-    }
-
-    // Excel drops the leading zeros of a number typed as a number: 1234 was 0000001234.
-    private static string ReadNumber(object? cell, OperationDocument doc)
-    {
-        string number = CellValues.Norm(cell);
-        if (!CellValues.IsNumeric(cell) || number.Length is 0 or >= 10 || !number.All(char.IsAsciiDigit)) return number;
-        if (doc.DocType is not (DocumentTypes.Invoice or DocumentTypes.DebitNote or DocumentTypes.CreditNote)) return number;
-
-        string padded = number.PadLeft(10, '0');
-        doc.ReadIssues.Add(new Issue(IssueCode.PaddedNumber,
-            $"Номерът в клетката е число ({number}) – допълнен е до 10 знака: {padded}."));
-        return padded;
     }
 
     // ----- rows -----

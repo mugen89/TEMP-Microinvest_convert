@@ -171,6 +171,7 @@ internal sealed class VatPage : CheckPage
         var chosen = _grid.SelectedItems();
         if (chosen.Count == 0) return;
 
+        Host.Begin(chosen.Select(g => g.Document));
         var done = chosen.Where(act).ToList();
         if (done.Count > 0) Host.Edited(done.Select(g => g.Document).Distinct().ToList());
         if (done.Count < chosen.Count)

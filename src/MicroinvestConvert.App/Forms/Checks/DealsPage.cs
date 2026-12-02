@@ -78,6 +78,7 @@ internal sealed class DealsPage : CheckPage
 
             if (p.ByHand) style.ForeColor = Theme.EditedInk;
         };
+        _parts.BeforeEdit += rows => Host.Begin(rows.Select(p => p.Document));
         _parts.Edited += rows => Host.Edited(rows.Select(p => p.Document).Distinct().ToList());
         _parts.RowActivated += p => Host.Reveal(p.Document);
         _parts.SelectionChanged += (_, _) => RefreshActions();
@@ -168,6 +169,7 @@ internal sealed class DealsPage : CheckPage
     {
         var chosen = _parts.SelectedItems();
         if (chosen.Count == 0) return;
+        Host.Begin(chosen.Select(p => p.Document));
         foreach (var part in chosen) Change(part, _deal.SelectedIndex <= 0 ? "" : _deal.Text);
         Host.Edited(chosen.Select(p => p.Document).Distinct().ToList());
     }

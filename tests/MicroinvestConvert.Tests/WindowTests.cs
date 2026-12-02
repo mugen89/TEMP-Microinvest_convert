@@ -7,6 +7,7 @@ using MicroinvestConvert.App.Forms;
 using MicroinvestConvert.App.Forms.Checks;
 using MicroinvestConvert.App.Ui;
 using MicroinvestConvert.App.Updates;
+using MicroinvestConvert.Core.Formats;
 using MicroinvestConvert.Core.Model;
 using static MicroinvestConvert.Tests.TestSheet;
 
@@ -300,6 +301,174 @@ public sealed class WindowTests : IDisposable
         });
     }
 
+    // ----- „Други формати“ -----
+
+    private string Client1Invoices => new Client1Sheet()
+        .Invoice(1d, "Тест ООД", SupplierEik, SupplierVat, 100, 20, 5, 1)
+        .Invoice(2d, "Иван Петров", "", "", 10, 2).Save(_folder, "фактури.xls");
+
+    private string Client1Credits => new Client1Sheet(creditNotes: true)
+        .CreditNote(3d, 1d, "Тест ООД", SupplierEik, SupplierVat, -10, -2).Save(_folder, "кредитни.xls");
+
+    private static IClientFormat Client1 => ClientFormats.Find(Client1Format.FormatId)!;
+
+    [Fact]
+    public void The_start_window_has_a_tab_for_other_formats_and_opens_on_the_one_chosen_last() => OnScreen(main =>
+    {
+        var tabs = All(main).OfType<TabControl>().Single();
+        Assert.Equal(["AI Accounting", "Други формати"], tabs.TabPages.Cast<TabPage>().Select(p => p.Text));
+        Assert.Equal(0, tabs.SelectedIndex);
+
+        var cards = All(main).OfType<FormatCard>().ToList();
+        Assert.Equal([(OperationKind.Sale, "Client_1"), (OperationKind.Purchase, null)], cards.Select(c => (c.Kind, c.Format?.Id)));
+        Assert.Single(All(cards[0]).OfType<DropZone>());
+        Assert.Empty(All(cards[1]).OfType<DropZone>());       // no setup for разходи yet
+
+        tabs.SelectedIndex = 1;
+        Pump();
+        Assert.Equal("formats", main.App.Settings.StartTab);
+        Assert.Equal("formats", new AppState(Path.Combine(_folder, "settings", "settings.json")).Settings.StartTab);
+
+        Click(cards[0], "Отвори прозореца");
+        var module = Modules(main).Single();
+        Assert.Equal(("Приходи · Client_1", null), (module.Title, module.Batch));
+        Assert.Single(All(module).OfType<DropZone>());
+        Assert.True(ButtonOf(cards[0], "Отвори прозореца").Enabled);   // as on the other cards: until a file is opened
+    });
+
+    [Fact]
+    public void The_files_of_a_format_are_recognised_anywhere_and_open_together_in_its_window() => OnScreen(main =>
+    {
+        main.OpenFiles([Client1Credits, SaleFile, Client1Invoices], null, main);
+        Pump();
+
+        var modules = Modules(main);
+        Assert.Equal(2, modules.Count);
+        var format = modules.Single(m => m.Format != null);
+        Assert.Equal((OperationKind.Sale, "Приходи · Client_1"), (format.Kind, format.Title));
+        Assert.Equal(["фактури.xls", "кредитни.xls"], format.Batch!.Sources.Select(Path.GetFileName));
+        Assert.Equal(3, format.Batch.Documents.Count);
+        Assert.Equal("фактури.xls + кредитни.xls", FormatState(main));
+        Assert.Equal("продажби.xls", State(main, OperationKind.Sale));   // the export of AI Accounting has its own window
+        Assert.Contains(main.App.Settings.RecentFiles, p => p.EndsWith("кредитни.xls", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void A_file_of_a_format_dropped_on_a_card_of_AI_Accounting_is_asked_about() => OnScreen(main =>
+    {
+        var asked = new List<string>();
+        Dialogs.Instead = (heading, _) => asked.Add(heading);
+        main.OpenFiles([Client1Invoices], OperationKind.Sale, main);   // „Отказ"
+        Pump();
+        Assert.Equal(["Това е файл за „Приходи · Client_1“"], asked);
+        Assert.Empty(Modules(main));
+
+        Dialogs.Press = 0;
+        main.OpenFiles([Client1Invoices], OperationKind.Sale, main);
+        Pump();
+        Assert.Equal("Client_1", Modules(main).Single().Format!.Id);
+    });
+
+    [Fact]
+    public void New_files_are_added_to_the_open_ones_or_opened_alone() => OnScreen(main =>
+    {
+        var asked = new List<string>();
+        Dialogs.Instead = (heading, _) => asked.Add(heading);
+        main.OpenFormatFiles([Client1Invoices], Client1, main);
+        Pump();
+        var module = Modules(main).Single();
+        string credits = Client1Credits;
+        string others = new Client1Sheet().Invoice(4d, "Тест ООД", SupplierEik, SupplierVat, 50, 10).Save(_folder, "фактури-2.xls");
+
+        main.OpenFormatFiles([credits], Client1, main);              // „Отказ"
+        Pump();
+        Assert.Equal(["В „Приходи · Client_1“ е отворен фактури.xls"], asked);
+        Assert.Equal(["фактури.xls"], module.Batch!.Sources.Select(Path.GetFileName));
+
+        Dialogs.Press = 0;                                            // „Добави към отворените"
+        main.OpenFormatFiles([credits], Client1, main);
+        Pump();
+        Assert.Equal(["фактури.xls", "кредитни.xls"], module.Batch!.Sources.Select(Path.GetFileName));
+        Assert.Equal(3, module.Batch.Documents.Count);
+
+        Dialogs.Press = 1;                                            // „Отвори само новите"
+        main.OpenFormatFiles([others], Client1, main);
+        Pump();
+        Assert.Single(asked.Skip(2));
+        Assert.Equal(["фактури-2.xls"], module.Batch!.Sources.Select(Path.GetFileName));
+        Assert.Same(module, Modules(main).Single());
+    });
+
+    [Fact]
+    public void A_file_that_is_not_of_the_format_opens_nothing() => OnScreen(main =>
+    {
+        var warned = new List<string>();
+        Dialogs.Instead = (heading, text) => warned.Add(heading + "\n" + text);
+        main.OpenFormatFiles([Client1Invoices, PurchaseFile], Client1, main);
+        Pump();
+
+        Assert.DoesNotContain(Modules(main), m => m.Batch != null);
+        var warning = Assert.Single(warned);
+        Assert.StartsWith("Файловете не са отворени\n„покупки.xls“ не е файл на формата „Client_1“.", warning);
+    });
+
+    [Fact]
+    public void Files_dropped_on_the_card_of_a_format_open_in_its_window() => OnScreen(main =>
+    {
+        All(main).OfType<TabControl>().Single().SelectedIndex = 1;
+        Pump();
+        var card = All(main).OfType<FormatCard>().First();
+        Drop(All(card).OfType<DropZone>().Single(), Client1Invoices, Client1Credits);
+
+        var module = Modules(main).Single();
+        Assert.Equal(["фактури.xls", "кредитни.xls"], module.Batch!.Sources.Select(Path.GetFileName));
+    });
+
+    [Fact]
+    public void Changed_settings_of_a_format_are_read_into_its_open_files() => OnScreen(main =>
+    {
+        main.OpenFiles([Client1Invoices], null, main);
+        Pump();
+        var module = Modules(main).Single();
+        Assert.Equal("411", module.Batch!.Documents[0].CounterAccount);
+
+        WhenOpen<FormatSettingsForm>(main, form =>
+        {
+            Field<TextBox>(form, "_counter").Text = "411/9";
+            Field<TextBox>(form, "_name").Text = "Магазин";
+            Click(form, "Запази");
+        });
+        Click(module, "Настройки на формата…");
+
+        Assert.Equal("411/9", module.Batch!.Documents[0].CounterAccount);
+        Assert.Equal("Приходи · Магазин", module.Title);
+        Assert.Equal("Магазин · фактури", module.Batch.LayoutName);
+        Assert.Equal("Магазин", ((ComboBox)Field<Control>(All(main).OfType<FormatCard>().First(), "_setup")).Text);
+    });
+
+    [Fact]
+    public void Corrections_are_asked_about_before_the_files_are_read_again() => OnScreen(main =>
+    {
+        var asked = new List<string>();
+        Dialogs.Instead = (heading, _) => asked.Add(heading);
+        main.OpenFiles([Client1Invoices], null, main);
+        Pump();
+        var module = Modules(main).Single();
+        module.Batch!.Documents[0].TrySet(DocField.Note, "бележка", out _);
+        All(module).OfType<WorkView>().Single().Edited([module.Batch.Documents[0]]);
+
+        WhenOpen<FormatSettingsForm>(main, form =>
+        {
+            Field<TextBox>(form, "_counter").Text = "411/9";
+            Click(form, "Запази");
+        });
+        Click(module, "Настройки на формата…");                     // „Запази корекциите"
+
+        Assert.Equal(["Да прочета ли файловете наново?"], asked);
+        Assert.Equal(("411", "бележка"), (module.Batch!.Documents[0].CounterAccount, module.Batch.Documents[0].Note));
+        Assert.Equal("411/9", main.App.FormatSettingsOf(Client1).CounterAccount);   // for the next reading
+    });
+
     // What WM_DROPFILES carries: a header of 20 bytes, the paths, each with its end, and one more.
     private static nint Files(params string[] paths)
     {
@@ -332,6 +501,8 @@ public sealed class WindowTests : IDisposable
         {
             // Nobody answers questions here.
             foreach (var module in Modules(main)) module.Dispose();
+            Dialogs.Instead = null;
+            Dialogs.Press = null;
         }
     });
 
@@ -346,6 +517,21 @@ public sealed class WindowTests : IDisposable
         var card = All(main).OfType<ModuleCard>().ElementAt(OperationKinds.All.ToList().IndexOf(kind));
         return ((Label)typeof(ModuleCard).GetField("_state", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(card)!).Text;
     }
+
+    private static string FormatState(MainForm main) =>
+        Field<Label>(All(main).OfType<FormatCard>().First(), "_state").Text;
+
+    private static T Field<T>(object owner, string name) where T : class =>
+        Assert.IsAssignableFrom<T>(owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(owner));
+
+    private static Button ButtonOf(Control parent, string text) => All(parent).OfType<Button>().Single(b => b.Text == text);
+
+    /// <summary>What the user does in a window that waits for an answer, once it is on the screen.</summary>
+    private static void WhenOpen<T>(Control from, Action<T> act) where T : Form => from.BeginInvoke(() =>
+    {
+        if (Open<T>().FirstOrDefault(f => f.Visible) is { } form) act(form);
+        else WhenOpen(from, act);
+    });
 
     /// <summary>What Windows does when the mouse button is let go over a control.</summary>
     private static void Drop(Control target, params string[] files)

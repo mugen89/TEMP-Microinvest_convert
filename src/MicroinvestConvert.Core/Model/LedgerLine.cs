@@ -68,6 +68,12 @@ public sealed class LedgerLine
     /// <summary>„ДДС продавач" of the source row; 0 when the row was split.</summary>
     public decimal SellerVat { get; init; }
 
+    /// <summary>
+    /// The deal type the settings of a client format give the amount; it stands instead of the
+    /// rules. Null = the rules decide (every AI Accounting export).
+    /// </summary>
+    public int? PresetDealType { get; init; }
+
     // ----- chosen by the user -----
 
     /// <summary>The deal type set by hand; null = by the rules.</summary>
@@ -104,6 +110,13 @@ public sealed class LedgerLine
         foreach (var (field, was) in _original) TrySet(field, was, out _);
     }
 
+    internal IReadOnlyDictionary<LineField, string> Capture() => Enum.GetValues<LineField>().ToDictionary(f => f, GetText);
+
+    internal void Restore(IReadOnlyDictionary<LineField, string> values)
+    {
+        foreach (var (field, text) in values) TrySet(field, text, out _);
+    }
+
     /// <summary>A part of this line, as a line of its own.</summary>
     internal LedgerLine Part(decimal @base, decimal vat, decimal rate, int deal, decimal sellerTotal) => new()
     {
@@ -122,6 +135,7 @@ public sealed class LedgerLine
         Treatment = Treatment,
         JournalCell = JournalCell,
         SellerTotal = sellerTotal,
+        PresetDealType = PresetDealType,
         DealTypeOverride = deal,
     };
 

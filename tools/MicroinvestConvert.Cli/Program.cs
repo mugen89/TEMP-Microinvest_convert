@@ -1,7 +1,10 @@
-// miconvert <source> [--out file.xls] [--rows] [--issues] [--skipped] [--no-diary 1|3|skip] [--vat total|account]
-//                    [--rates file.db] [--rate-date dd.MM.yyyy] [--euro-only] [--currency-account 401/2=USD]
+// miconvert <source> [<source> …] [--out file.xls] [--rows] [--issues] [--skipped] [--no-diary 1|3|skip] [--vat total|account]
+//                    [--rates file.db] [--rate-date dd.MM.yyyy] [--euro-only] [--currency-account 401/2=USD] [--deal 1..18|0]
 //
-// Converts an AI Accounting export the way the program does it with its default settings.
+// Converts an AI Accounting export the way the program does it with its default settings. The files
+// of a client format (Core/Formats) are read with the defaults of the format – several of them into
+// one file, as the program does; --deal gives them another deal type (0 = by the rules), --vat
+// another split of the VAT, --file-total the total of the file instead of each amount rounded.
 // --rows prints the rows tab-separated (A..P), which makes two versions easy to compare;
 // --no-diary and --vat are the two settings of „Настройки → Файл" that change them most.
 // --rates takes the exchange rates of a database of the program; --rate-date uses another day
@@ -14,6 +17,7 @@
 using System.Globalization;
 using System.Text;
 using MicroinvestConvert.Core.Exchange;
+using MicroinvestConvert.Core.Formats;
 using MicroinvestConvert.Core.Model;
 using MicroinvestConvert.Core.Output;
 using MicroinvestConvert.Core.Rules;
@@ -26,15 +30,16 @@ Console.OutputEncoding = new UTF8Encoding(false);
 
 if (args.Length == 0)
 {
-    Console.Error.WriteLine("miconvert <source> [--out file.xls] [--rows] [--issues] [--skipped] [--no-diary 1|3|skip] [--vat total|account] " +
-                            "[--rates file.db] [--rate-date dd.MM.yyyy] [--euro-only] [--currency-account 401/2=USD]");
+    Console.Error.WriteLine("miconvert <source> [<source> …] [--out file.xls] [--rows] [--issues] [--skipped] [--no-diary 1|3|skip] [--vat total|account] " +
+                            "[--rates file.db] [--rate-date dd.MM.yyyy] [--euro-only] [--currency-account 401/2=USD] [--deal 1..18|0]");
     Console.Error.WriteLine("miconvert rates <file.db> [<from dd.MM.yyyy> [<to>]]");
     return 2;
 }
 
 if (args[0] == "rates" && args.Length > 1) return await RatesAsync();
 
-string source = args[0];
+var sources = args.TakeWhile(a => !a.StartsWith("--", StringComparison.Ordinal)).ToList();
+string source = sources[0];
 string? Value(string name) => Array.IndexOf(args, name) is var i && i > 0 && i + 1 < args.Length ? args[i + 1] : null;
 string? output = Value("--out");
 
@@ -49,15 +54,30 @@ if (Value("--currency-account") is { } account && account.Split('=') is [var num
 
 try
 {
-    var options = new ConverterOptions(settings);
     IExchangeRates exchange = Value("--rates") is { } db ? new RateStore(Database.Open(db)) : NoRates.Instance;
-    var batch = AiReader.Read(source);
+    var files = sources.Select(p => (Path: p, Sheets: WorkbookLoader.Load(p))).ToList();
+    var options = new ConverterOptions(settings);
+    OperationBatch batch;
+    if (ClientFormats.Detect(files[0].Sheets) is { } format)
+    {
+        var formatSettings = format.Defaults();
+        if (Value("--deal") is { } deal) formatSettings.DealType = int.Parse(deal, CultureInfo.InvariantCulture);
+        if (Value("--vat") != null) formatSettings.VatLines = settings.VatLines;
+        if (args.Contains("--file-total")) formatSettings.RoundEachAmount = false;
+        batch = FormatReader.Read(format, files, formatSettings);
+        options = new ConverterOptions(settings, null, formatSettings);
+    }
+    else
+    {
+        batch = AiReader.Read(files[0].Sheets, source);
+    }
+
     if (Value("--rate-date") is { } day)
         foreach (var doc in batch.Documents.Where(d => d.InForeignCurrency)) doc.TrySet(DocField.RateDate, day, out _);
     new DocumentProcessor(options, exchange).Process(batch);
     var rows = OperationRows.Build(batch, options);
 
-    Console.WriteLine($"# {Path.GetFileName(source)} | {batch.LayoutName} | {batch.ClientName} ({batch.ClientEik})");
+    Console.WriteLine($"# {batch.SourceNames} | {batch.LayoutName} | {batch.ClientName} ({batch.ClientEik})");
     Console.WriteLine($"# документи {batch.Documents.Count}, за запис {batch.Documents.Count(d => d.WillExport)}, " +
                       $"с грешки {batch.Documents.Count(d => d.HasErrors)}, с предупреждения {batch.Documents.Count(d => d.HasWarnings)}, " +
                       $"редове {rows.Count}, прескочени редове {batch.SkippedRows.Count}");

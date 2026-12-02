@@ -34,6 +34,7 @@ internal sealed partial class WorkView : AppView, ICheckHost
 
     private readonly AppState _app;
     private readonly Palette _palette;
+    private readonly EditHistory _history = new();
     private DocumentProcessor _processor;
     private bool _editsSinceSave;
     private ChecksForm? _checks;
@@ -56,6 +57,7 @@ internal sealed partial class WorkView : AppView, ICheckHost
     // ----- controls -----
 
     private readonly CheckBox _dateRule = Make.Check("Сч. дата = дата на документа");
+    private readonly FlatButton _dates = new("Сч. дата…");
     private readonly FlatButton _allChecks = new("Проверки");
     private readonly FlatButton _vatCheck = new("ДДС");
     private readonly FlatButton _accounts = new("Сметки");
@@ -121,6 +123,10 @@ internal sealed partial class WorkView : AppView, ICheckHost
         _tips.SetToolTip(_dateRule,
             "Изключено: счетоводната дата (кол. C) е първият ден на данъчния период, но не преди датата на документа.\n" +
             "Включено: винаги е датата на документа. Месецът за експорт (кол. P) е равен на нея.");
+        _dates.Use(_palette);
+        _dates.Click += (_, _) => SetAccountingDates();
+        _tips.SetToolTip(_dates, "Счетоводна дата на много документи наведнъж: избрана дата (никога преди документа), " +
+                                 "датата на всеки документ или отново по правилото.");
 
         _allChecks.Use(_palette);
         _allChecks.Click += (_, _) => ShowChecks();
@@ -139,7 +145,7 @@ internal sealed partial class WorkView : AppView, ICheckHost
         _filter.SelectedIndexChanged += (_, _) => RefreshDocuments();
         _search.TextChanged += (_, _) => RefreshDocuments();
 
-        var left = Make.Flow(_dateRule, Make.Gap(10), _allChecks, _vatCheck, _accounts, _rates, _exception);
+        var left = Make.Flow(_dateRule, _dates, Make.Gap(10), _allChecks, _vatCheck, _accounts, _rates, _exception);
         var right = Make.Flow(_filter, _search);
 
         var bar = new TableLayoutPanel
@@ -214,11 +220,50 @@ internal sealed partial class WorkView : AppView, ICheckHost
 
     void ICheckHost.SettingsChanged() => _app.RaiseSettingsChanged();
 
+    void ICheckHost.Begin(IEnumerable<OperationDocument> documents) => _history.Begin(documents);
+
     /// <summary>Documents were corrected, here or in „Проверки".</summary>
     public void Edited(IReadOnlyList<OperationDocument> documents)
     {
+        _history.Commit(documents);
         _editsSinceSave = true;
         Ticked(documents);
+    }
+
+    /// <summary>„Отмени" (Ctrl+Z): the last correction made in this window is put back.</summary>
+    private void Undo()
+    {
+        EndEdits();
+        var documents = _history.Undo();
+        if (documents.Count == 0) return;
+        _editsSinceSave = true;
+        Ticked(documents);
+    }
+
+    // ----- accounting dates -----
+
+    private void SetAccountingDates()
+    {
+        EndEdits();
+        string rule = _app.Settings.General.AccountingDateEqualsDocumentDate
+            ? "датата на документа („Сч. дата = дата на документа“ е включено)"
+            : "първият ден на данъчния период, но не преди датата на документа";
+        using var form = new AccountingDateForm(_documents.SelectedItems(), _documents.Items, rule);
+        if (form.ShowDialog(FindForm()) != DialogResult.OK || form.Changes.Count == 0) return;
+
+        var documents = form.Changes.Select(c => c.Document).ToList();
+        _history.Begin(documents);
+        foreach (var (document, date) in form.Changes) document.TrySet(DocField.AccountingDate, date, out _);
+        Edited(documents);
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (keyData != (Keys.Control | Keys.F)) return base.ProcessCmdKey(ref msg, keyData);
+        _tabs.SelectedIndex = 0;
+        _search.Focus();
+        _search.SelectAll();
+        return true;
     }
 
     /// <summary>The same without a correction to save.</summary>
@@ -371,6 +416,7 @@ internal sealed partial class WorkView : AppView, ICheckHost
         {
             _search.Clear();
             _filter.SelectedIndex = 0;
+            _documents.ClearFilters();
             _documents.GoTo(document);
         }
 
@@ -400,9 +446,10 @@ internal sealed partial class WorkView : AppView, ICheckHost
 
         // Делта Pro reads .xls only, whatever was typed.
         string path = Path.ChangeExtension(dialog.FileName, DeltaWorkbook.Extension);
-        if (string.Equals(Path.GetFullPath(path), Path.GetFullPath(Batch.SourcePath), StringComparison.OrdinalIgnoreCase))
+        if (Batch.Sources.Any(source => string.Equals(Path.GetFullPath(path), Path.GetFullPath(source), StringComparison.OrdinalIgnoreCase)))
         {
-            Dialogs.Warning(this, "Изберете друго име", "Това е самият файл от AI Accounting.");
+            Dialogs.Warning(this, "Изберете друго име",
+                Batch.FormatId.Length > 0 ? "Това е един от прочетените файлове." : "Това е самият файл от AI Accounting.");
             return;
         }
 

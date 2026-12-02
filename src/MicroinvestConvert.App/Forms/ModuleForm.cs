@@ -1,4 +1,5 @@
 using MicroinvestConvert.App.Ui;
+using MicroinvestConvert.Core.Formats;
 using MicroinvestConvert.Core.Model;
 
 namespace MicroinvestConvert.App.Forms;
@@ -12,11 +13,19 @@ internal interface IHub
     void ShowStart();
     void ShowSettings(Form asker, OperationBatch? batch);
 
+    /// <summary>Opens files of a client format: together they are one file for Делта Pro.</summary>
+    void OpenFormatFiles(IReadOnlyList<string> paths, IClientFormat format, Form asker);
+
+    void ShowFormatSettings(Form asker, IClientFormat format);
+
     /// <summary>A file was opened, saved or corrected: the cards say so.</summary>
     void ModuleChanged();
 }
 
-/// <summary>The window of one module: its strip on top, and the opened file or a place to drop one.</summary>
+/// <summary>
+/// The window of one module – an export of AI Accounting or a client format of „Други формати“:
+/// its strip on top, and the opened file or a place to drop one.
+/// </summary>
 internal sealed class ModuleForm : AppForm
 {
     private readonly IHub _hub;
@@ -30,16 +39,21 @@ internal sealed class ModuleForm : AppForm
     private WorkView? _work;
 
     public OperationKind Kind { get; }
+
+    /// <summary>The client format of the window; null for an export of AI Accounting.</summary>
+    public IClientFormat? Format { get; }
+
     public OperationBatch? Batch => _work?.Batch;
 
     /// <summary>Corrections that are not in a written file yet.</summary>
     public bool HasUnsavedEdits => _work is { HasUnsavedEdits: true };
 
-    public ModuleForm(IHub hub, OperationKind kind, int step)
+    public ModuleForm(IHub hub, OperationKind kind, int step, IClientFormat? format = null)
     {
         _hub = hub;
         _step = step;
         Kind = kind;
+        Format = format;
         _palette = Palette.For(kind);
 
         ClientSize = new Size(1460, 800);
@@ -60,7 +74,7 @@ internal sealed class ModuleForm : AppForm
         Controls.Add(root);
 
         _content.Controls.Add(_empty);
-        ExcelFiles.AcceptDrops(this, files => _hub.OpenFiles(files, Kind, this), on => _hint.Show(on && _work != null));
+        ExcelFiles.AcceptDrops(this, Open, on => _hint.Show(on && _work != null));
         RefreshTitle();
         EndLayout();
     }
@@ -101,11 +115,20 @@ internal sealed class ModuleForm : AppForm
         _file.TextAlign = ContentAlignment.MiddleLeft;
 
         var right = new List<Control>();
-        foreach (var other in OperationKinds.All.Where(k => k != Kind))
-            right.Add(Quiet(other.Title(), () => _hub.ShowModule(other), $"Прозорецът „{other.Title()}“"));
+        if (Format is { } format)
+        {
+            right.Add(Quiet("Настройки на формата…", () => _hub.ShowFormatSettings(this, format),
+                "Сметките, ДДС, основанието и вида сделка на тази настройка"));
+        }
+        else
+        {
+            foreach (var other in OperationKinds.All.Where(k => k != Kind))
+                right.Add(Quiet(other.Title(), () => _hub.ShowModule(other), $"Прозорецът „{other.Title()}“"));
+        }
+
         right.Add(Make.Gap(8));
         right.Add(Quiet("Настройки", () => _hub.ShowSettings(this, Batch)));
-        right.Add(Quiet("Отвори файл…", PickFile, "Ctrl+O"));
+        right.Add(Quiet(Format != null ? "Отвори файлове…" : "Отвори файл…", PickFile, "Ctrl+O"));
 
         var bar = new TableLayoutPanel
         {
@@ -125,15 +148,18 @@ internal sealed class ModuleForm : AppForm
 
     private Control BuildEmpty()
     {
-        string hint = Kind switch
+        string hint = (Format, Kind) switch
         {
-            OperationKind.Purchase => "Експорт „Покупки“ от AI Accounting (.xlsx)",
-            OperationKind.Sale => "Експорт „Продажби“ от AI Accounting (.xlsx)",
+            ({ }, _) => "Няколко файла наведнъж стават един файл за Делта Pro",
+            (_, OperationKind.Purchase) => "Експорт „Покупки“ от AI Accounting (.xlsx)",
+            (_, OperationKind.Sale) => "Експорт „Продажби“ от AI Accounting (.xlsx)",
             _ => "Експорт „Чуждестранни“ от AI Accounting (.xlsx) – фактурите се записват в евро, с вид сделка 1",
         };
 
-        var zone = new DropZone(_palette, "Пуснете файла тук", hint, large: true);
-        zone.Dropped += files => _hub.OpenFiles(files, Kind, this);
+        var zone = Format != null
+            ? new DropZone(_palette, "Пуснете файловете тук", hint, large: true, "Избери файлове…")
+            : new DropZone(_palette, "Пуснете файла тук", hint, large: true);
+        zone.Dropped += Open;
         zone.PickRequested += PickFile;
 
         var page = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 3, BackColor = Theme.Window };
@@ -147,13 +173,23 @@ internal sealed class ModuleForm : AppForm
         return page;
     }
 
-    private void RefreshTitle()
+    /// <summary>„Покупки“, or for a client format „Приходи · Client_1“.</summary>
+    public string Title => Format is { } format
+        ? $"{FormatSides.Title(Kind)} · {ClientFormats.Title(format, _hub.App.FormatSettingsOf(format))}"
+        : Kind.Title();
+
+    public void RefreshTitle()
     {
-        string title = Kind.Title();
+        string title = Title;
         _file.Text = "";
         Text = $"{title} – {AppInfo.Name} {AppInfo.VersionText}";
 
-        if (Batch is { } batch)
+        if (Format != null && Batch is { } read)
+        {
+            _file.Text = $"{read.SourceNames}  ·  {read.LayoutName}";
+            Text = $"{title} – {read.SourceNames} – {AppInfo.Name} {AppInfo.VersionText}";
+        }
+        else if (Batch is { } batch)
         {
             string client = batch.ClientName.Length > 0 ? batch.ClientName : "Фирма без име";
             if (batch.ClientEik.Length > 0) client += $" ({batch.ClientEik})";
@@ -169,7 +205,21 @@ internal sealed class ModuleForm : AppForm
 
     private void PickFile()
     {
-        if (ExcelFiles.Pick(this) is { } path) _hub.OpenFiles([path], Kind, this);
+        if (Format is { } format)
+        {
+            var paths = ExcelFiles.PickMany(this, "Файлове – " + Title);
+            if (paths.Count > 0) _hub.OpenFormatFiles(paths, format, this);
+        }
+        else if (ExcelFiles.Pick(this) is { } path)
+        {
+            _hub.OpenFiles([path], Kind, this);
+        }
+    }
+
+    private void Open(IReadOnlyList<string> files)
+    {
+        if (Format is { } format) _hub.OpenFormatFiles(files, format, this);
+        else _hub.OpenFiles(files, Kind, this);
     }
 
     public void Show(OperationBatch batch)
@@ -192,7 +242,7 @@ internal sealed class ModuleForm : AppForm
     public bool LeaveWork()
     {
         if (!HasUnsavedEdits) return true;
-        return Dialogs.Ask(this, $"Има незаписани корекции в „{Kind.Title()}“",
+        return Dialogs.Ask(this, $"Има незаписани корекции в „{Title}“",
             "Корекциите важат само за отворения файл и ще се загубят.", "Продължи без тях", "Остани", warning: true);
     }
 

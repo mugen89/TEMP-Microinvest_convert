@@ -214,6 +214,26 @@ public sealed class OperationDocument
         foreach (var line in Lines) line.Revert();
     }
 
+    /// <summary>Everything the user can change, as it is now – to be put back by <see cref="Restore"/> („Отмени“).</summary>
+    public DocumentState Capture() => new(
+        Enum.GetValues<DocField>().ToDictionary(f => f, GetText),
+        Export,
+        [.. Lines.Select(l => (l, l.Capture()))]);
+
+    /// <summary>Back to what <see cref="Capture"/> kept: the fields, the lines (also a split one) and „записва се“.</summary>
+    public void Restore(DocumentState state)
+    {
+        Lines.Clear();
+        foreach (var (line, values) in state.Lines)
+        {
+            line.Restore(values);
+            Lines.Add(line);
+        }
+
+        foreach (var (field, text) in state.Fields) TrySet(field, text, out _);
+        Export = state.Export;
+    }
+
     /// <summary>
     /// Splits a line whose VAT belongs to a part of its base only: the part the VAT is
     /// <paramref name="rate"/> percent of, and the rest without VAT. Null when there is no such split.
@@ -494,6 +514,22 @@ public sealed class VatGroup
 }
 
 /// <summary>A whole file.</summary>
+/// <summary>What <see cref="OperationDocument.Capture"/> kept of a document.</summary>
+public sealed class DocumentState
+{
+    internal DocumentState(IReadOnlyDictionary<DocField, string> fields, bool export,
+        IReadOnlyList<(LedgerLine Line, IReadOnlyDictionary<LineField, string> Values)> lines)
+    {
+        Fields = fields;
+        Export = export;
+        Lines = lines;
+    }
+
+    internal IReadOnlyDictionary<DocField, string> Fields { get; }
+    internal bool Export { get; }
+    internal IReadOnlyList<(LedgerLine Line, IReadOnlyDictionary<LineField, string> Values)> Lines { get; }
+}
+
 public sealed class OperationBatch
 {
     public required OperationKind Kind { get; init; }
@@ -502,6 +538,18 @@ public sealed class OperationBatch
     public required string LayoutName { get; init; }
     public string ClientName { get; init; } = "";
     public string ClientEik { get; init; } = "";
+
+    /// <summary>The client format the files were read with (Core/Formats); empty for an AI Accounting export.</summary>
+    public string FormatId { get; init; } = "";
+
+    /// <summary>Every file the documents come from, <see cref="SourcePath"/> first. Empty = that one only.</summary>
+    public IReadOnlyList<string> SourcePaths { get; init; } = [];
+
+    /// <summary>The files read, <see cref="SourcePath"/> first.</summary>
+    public IReadOnlyList<string> Sources => SourcePaths.Count > 0 ? SourcePaths : [SourcePath];
+
+    /// <summary>The names of the files, for a title: „a.xlsx" or „a.xlsx + b.xlsx".</summary>
+    public string SourceNames => string.Join(" + ", Sources.Select(Path.GetFileName));
 
     public List<OperationDocument> Documents { get; } = [];
 
