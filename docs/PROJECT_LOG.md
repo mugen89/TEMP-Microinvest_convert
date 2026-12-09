@@ -20,14 +20,13 @@ What is going on in this project: what the program does, what was decided and by
 
 | | |
 |---|---|
-| **Published** | **1.1.0** (tag `v1.1.0`, commit `3799606`), **1.1.1** (tag `v1.1.1`, commit `b41f29c`), **1.2.0** (tag `v1.2.0`, the code is commit `c5c09ab`) – currency, exchange rates, a database, clients, **1.2.1** (tag `v1.2.1`, the code is commit `150d098`) – amounts in another currency are written with it, **1.2.2** (tag `v1.2.2`, the code is commit `bc0b98a`) – the rates of a currency and their export – and **1.3.0** (tag `v1.3.0`, the code is commit `24ea716`) – „Други формати“. 1.0.0 was only ever a program on the owner's computer |
-| **Ready, not published** | **1.4.0** – VIES (O) always filled and written as a number; on request the main account of the file cut to three digits; another account for the amounts in one currency („Сметки по валути“). It waits for the owner's word |
+| **Published** | **1.1.0** (tag `v1.1.0`, commit `3799606`), **1.1.1** (tag `v1.1.1`, commit `b41f29c`), **1.2.0** (tag `v1.2.0`, the code is commit `c5c09ab`) – currency, exchange rates, a database, clients, **1.2.1** (tag `v1.2.1`, the code is commit `150d098`) – amounts in another currency are written with it, **1.2.2** (tag `v1.2.2`, the code is commit `bc0b98a`) – the rates of a currency and their export – **1.3.0** (tag `v1.3.0`, the code is commit `24ea716`) – „Други формати“ – and **1.4.0** (tag `v1.4.0`, the code is commit `6abce42`) – VIES always filled, the accounts of the file. 1.0.0 was only ever a program on the owner's computer |
 | **Modules** | Покупки, Продажби, Чуждестранни – exports of AI Accounting → `.xls` for Делта Pro, everything in euro. **1.3.0** adds „Други формати“ – the files of a client's own program, read with a setup made for it; the first is Client_1 (sales: invoices and credit notes) |
-| **Tests** | 714 on the computer (1.3.0: 679, green on GitHub too) |
+| **Tests** | 714, green on the computer and on GitHub |
 | **With the accountant** | `Deal_Type.md`: 80 rows with a box to tick, 30 questions – См1–См5 (the accounts of the file) are new in 1.4.0. Nothing has come back from the accountant yet; В5, В17, В19, В20, В23, В27 and В28 carry the owner's decision (В19 and В28 since 2026-12-09) |
 | **Never done yet** | **importing a file of 1.4.0 into Делта Pro.** A test with Делта Pro found what 1.4.0 changes (2026-12-09) |
 | **Update in the program** | works: the owner's copy followed every release from inside the program, 1.1.0 → 1.1.1 → 1.2.0 → 1.2.1 → 1.2.2 → 1.3.0, the last one the very file that was published; the three before it are kept |
-| **Next** | **the owner's word on 1.4.0** – a release, and whether „Сметки по валути“ marks the right currencies (§7); then its import into Делта Pro; the accountant on 1.2.2 and В30 (what comes back goes into `Deal_Type.md` §8); then the dynamic setup (`Later.md`) and §7 |
+| **Next** | **feedback on 1.4.0** – its import into Делта Pro, and whether „Сметки по валути“ marks the right currencies (§7); the accountant on 1.2.2 and В30 (what comes back goes into `Deal_Type.md` §8); then the dynamic setup (`Later.md`) and §7 |
 
 ---
 
@@ -279,7 +278,7 @@ A pushed tag `vX.Y.Z` makes the release (`.github/workflows/release.yml`): it ha
 
 ## 5. Log
 
-### 2026-12-09 — 1.4.0 (ready, not published): VIES always filled, and what the user may do about the accounts
+### 2026-12-09 — 1.4.0: VIES always filled, and what the user may do about the accounts
 
 - **Asked** after a test with Делта Pro: VIES (O) always filled – 1 where it was empty; column O in the format General, because Делта Pro does not take it as text, and no other column changed; the user to have a say about the accounts of the file: on request only the first three digits of the main account (3021 and 8 → 302/8), and another account for the amounts in one currency (431 in EUR and in USD – the USD to 432) in a new window that feels like Excel, lists every account once per currency, marks the currencies and keeps the choice.
 - **Built – engine:**
@@ -292,7 +291,7 @@ A pushed tag `vX.Y.Z` makes the release (`.github/workflows/release.yml`): it ha
 - **Decided here** – the owner has not seen it yet: the rows marked are those in a currency other than euro (the request said USD; euro is the base); an account for a currency is kept in it, also with „Само в евро“ – leva excepted; the rest is in §4 under „Assumed here“.
 - **Found and fixed on the way:** with the box for three digits ticked, a row of „Проверки → Сметки“ typed back to the account of the file was not kept and would have been cut (a test found it before anything was committed).
 - **Verified:** §6.
-- **Not published:** waiting for the owner.
+- **Published:** tag `v1.4.0`, with the owner's permission. The code was pushed first, and the tag was set when it was green on GitHub (`6abce42`).
 
 ### 2026-12-02 — 1.3.0: „Други формати“, the files of a client's own program – Client_1 first
 
