@@ -1,4 +1,5 @@
 using MicroinvestConvert.Core.Checks;
+using MicroinvestConvert.Core.Exchange;
 using MicroinvestConvert.Core.Formats;
 using MicroinvestConvert.Core.Model;
 using MicroinvestConvert.Core.Nomenclature;
@@ -113,13 +114,78 @@ public sealed class ConverterSettings
     /// <summary>Account in the file → the currency it is kept in, in Делта Pro; the euro for an ordinary account.</summary>
     public Dictionary<string, string> AccountCurrencies { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Account in the file and a currency → account in Делта Pro: 431 in USD → 432.</summary>
+    public List<CurrencyAccount> CurrencyAccounts { get; set; } = [];
+
+    /// <summary>The main account of the file is cut to its first three digits: 3021 and 8 → 302/8.</summary>
+    public bool TrimAccounts { get; set; }
+
     public ConverterSettings Clone()
     {
         var copy = (ConverterSettings)MemberwiseClone();
         copy.ChecksOff = [.. ChecksOff];
         copy.Accounts = new Dictionary<string, string>(Accounts, StringComparer.OrdinalIgnoreCase);
         copy.AccountCurrencies = new Dictionary<string, string>(AccountCurrencies, StringComparer.OrdinalIgnoreCase);
+        copy.CurrencyAccounts = CurrencyAccounts.Select(c => c.Clone()).ToList();
         return copy;
+    }
+}
+
+/// <summary>
+/// An account of the file that goes elsewhere for the amounts in one currency. The file has one
+/// account for a supplier whatever the currency, and Делта Pro keeps a currency account in one
+/// currency only: 431 in USD → 432.
+/// </summary>
+public sealed class CurrencyAccount
+{
+    /// <summary>As in the file, with its sub-account: 431, 601/5.</summary>
+    public string Account { get; set; } = "";
+
+    /// <summary>The code of the currency: USD.</summary>
+    public string Currency { get; set; } = "";
+
+    /// <summary>In Делта Pro.</summary>
+    public string Target { get; set; } = "";
+
+    public CurrencyAccount Clone() => (CurrencyAccount)MemberwiseClone();
+}
+
+/// <summary>The list of <see cref="CurrencyAccount"/>: one target for an account in a currency.</summary>
+public static class CurrencyAccountList
+{
+    private static bool Is(CurrencyAccount entry, string account, string currency) =>
+        string.Equals(entry.Account, AccountText.Normalise(account), StringComparison.OrdinalIgnoreCase) &&
+        entry.Currency == Currencies.Normalise(currency);
+
+    /// <summary>The account chosen for <paramref name="account"/> in <paramref name="currency"/>, or null.</summary>
+    public static string? Find(this List<CurrencyAccount> list, string account, string currency) =>
+        currency.Length == 0 ? null : list.Find(e => Is(e, account, currency) && e.Target.Length > 0)?.Target;
+
+    /// <summary>Puts the target in place of any other for the same account and currency; an empty one takes it away.</summary>
+    public static void Set(this List<CurrencyAccount> list, string account, string currency, string target)
+    {
+        list.RemoveAll(e => Is(e, account, currency));
+        if (target.Length > 0)
+            list.Add(new CurrencyAccount
+            {
+                Account = AccountText.Normalise(account), Currency = Currencies.Normalise(currency), Target = AccountText.Normalise(target),
+            });
+    }
+
+    public static bool Remove(this List<CurrencyAccount> list, string account, string currency) =>
+        list.RemoveAll(e => Is(e, account, currency)) > 0;
+
+    /// <summary>A list read from a file: nothing empty, every pair once (the last wins), in a stable order.</summary>
+    public static List<CurrencyAccount> Cleaned(IEnumerable<CurrencyAccount?>? list)
+    {
+        var clean = new List<CurrencyAccount>();
+        foreach (var entry in list ?? [])
+        {
+            if (entry is null || string.IsNullOrWhiteSpace(entry.Account) || string.IsNullOrWhiteSpace(entry.Currency)) continue;
+            clean.Set(entry.Account, entry.Currency, entry.Target ?? "");
+        }
+
+        return clean.OrderBy(e => e.Currency, StringComparer.Ordinal).ThenBy(e => e.Account, StringComparer.Ordinal).ToList();
     }
 }
 
@@ -142,6 +208,12 @@ public sealed class ClientSettings
 
     /// <summary>Account in the file → the currency it is kept in, in Делта Pro; the euro for an ordinary account.</summary>
     public Dictionary<string, string> AccountCurrencies { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Account in the file and a currency → account in Делта Pro: 431 in USD → 432.</summary>
+    public List<CurrencyAccount> CurrencyAccounts { get; set; } = [];
+
+    /// <summary>The main accounts of its files are cut to three digits; null = as for everybody.</summary>
+    public bool? TrimAccounts { get; set; }
 }
 
 /// <summary>
@@ -190,6 +262,16 @@ public sealed class ConverterOptions
         return General.Accounts.TryGetValue(key, out var common) && common.Length > 0 ? common : null;
     }
 
+    /// <summary>The account the user chose for <paramref name="key"/> in <paramref name="currency"/>, or null.</summary>
+    public string? CurrencyAccount(string key, string currency) =>
+        Client?.CurrencyAccounts.Find(key, currency) ?? General.CurrencyAccounts.Find(key, currency);
+
+    /// <summary>
+    /// The main accounts of the file are cut to three digits – of the client, otherwise as for everybody.
+    /// Never for a client format: its accounts are typed in its own settings.
+    /// </summary>
+    public bool TrimAccounts => Format == null && (Client?.TrimAccounts ?? General.TrimAccounts);
+
     /// <summary>
     /// The currency an account of the file is marked with: first as marked for the account with its
     /// sub-account, then for the account alone. The euro = an ordinary account; empty = not marked.
@@ -205,6 +287,19 @@ public sealed class ConverterOptions
             if (Client != null && Client.AccountCurrencies.TryGetValue(key, out var own) && own.Length > 0) return own;
             return General.AccountCurrencies.TryGetValue(key, out var common) && common.Length > 0 ? common : null;
         }
+    }
+
+    /// <summary>
+    /// The same for an amount in <paramref name="currency"/>: an account chosen for a foreign currency
+    /// (431 in USD → 432) is kept in it, so it is marked with it. Not for the lev: an amount in leva
+    /// is only turned into euro, whatever account it is on.
+    /// </summary>
+    public string AccountCurrency(string account, string subAccount, string currency)
+    {
+        string main = AccountText.Normalise(account);
+        bool kept = currency is not ("" or Currencies.Euro or Currencies.Lev) && main.Length > 0 &&
+                    (CurrencyAccount(AccountText.Join(main, subAccount), currency) ?? CurrencyAccount(main, currency)) != null;
+        return kept ? currency : AccountCurrency(account, subAccount);
     }
 
     private static string Pick(string? own, string common) => string.IsNullOrWhiteSpace(own) ? common : own;

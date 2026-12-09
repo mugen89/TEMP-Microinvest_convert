@@ -83,6 +83,7 @@ public class VisualTests
             }
 
             DrawFormat(folder, app, main);
+            DrawAccounts(folder, app, main);
 
             for (int i = 0; i < files.Length; i++)
             {
@@ -151,7 +152,12 @@ public class VisualTests
             Shot(form, Path.Combine(folder, "rates-currency.png"));
         }
 
-        app.Clients.Save(new ClientSettings { Name = "Тестова Фирма ЕООД", Eik = "123456786", VatNumber = "BG123456786", CashAccount = "501/1", Accounts = { ["401"] = "401/1" }, AccountCurrencies = { ["4012"] = "USD" } });
+        app.Clients.Save(new ClientSettings
+        {
+            Name = "Тестова Фирма ЕООД", Eik = "123456786", VatNumber = "BG123456786", CashAccount = "501/1", TrimAccounts = true,
+            Accounts = { ["401"] = "401/1" }, AccountCurrencies = { ["4012"] = "USD" },
+            CurrencyAccounts = { new() { Account = "401", Currency = "USD", Target = "402" } },
+        });
         app.Clients.Save(new ClientSettings { Name = "Фирма само с име", Note = "без ЕИК" });
         using (var form = new ClientsForm(app, [])) ShowAndShot(form, Path.Combine(folder, "clients.png"));
 
@@ -197,6 +203,55 @@ public class VisualTests
             Show(form);
             All(form).OfType<DateTimePicker>().Single().Value = new DateTime(2026, 10, 15);
             Shot(form, Path.Combine(folder, "accounting-dates.png"));
+        }
+    }
+
+    // „Сметки по валути“, „Проверки → Сметки“ and „Настройки → Сметки“, with an invented file in three currencies.
+    private static void DrawAccounts(string folder, AppState app, MainForm main)
+    {
+        var batch = new TestSheet(TestSheet.Layout.Purchases)
+            .Purchase(1d, "0000000001", 100, 20, ("K", "3021"), ("M", "8"))
+            .Purchase(2d, "0000000002", 480, 90, ("T", "USD"))
+            .Purchase(3d, "0000000003", 50, 10, ("T", "GBP"), ("AH", "В брой"), ("AJ", "501"))
+            .Purchase(4d, "0000000004", 75, 15, ("K", "3021"), ("M", "8"), ("T", "USD"))
+            .Purchase(5d, "0000000005", 60, 12, ("AH", "В брой"), ("AJ", "501"))
+            .Read();
+        using var window = new ModuleForm(main, batch.Kind, 0);
+        window.Show(batch);
+        Show(window);
+        Shot(window, Path.Combine(folder, "accounts-documents.png"));
+
+        using (var form = new CurrencyAccountsForm(app, batch))
+        {
+            Show(form);
+            var grid = All(form).OfType<DataGridView>().First();
+            grid.CurrentCell = grid[grid.ColumnCount - 1, 2];
+            Pump();
+            Shot(form, Path.Combine(folder, "accounts-by-currency.png"));
+            form.Size = form.MinimumSize;
+            Pump();
+            Shot(form, Path.Combine(folder, "accounts-by-currency-small.png"));
+        }
+
+        using (var checks = new ChecksForm(Find<WorkView>(window)))
+        {
+            Show(checks);
+            var pages = Find<TabControl>(checks);
+            pages.SelectedIndex = pages.TabPages.Cast<TabPage>().ToList().FindIndex(t => t.Text.StartsWith("Сметки", StringComparison.Ordinal));
+            Pump();
+            Shot(checks, Path.Combine(folder, "checks-accounts.png"));
+            checks.Size = checks.MinimumSize;
+            Pump();
+            Shot(checks, Path.Combine(folder, "checks-accounts-small.png"));
+        }
+
+        using (var form = new SettingsForm(app, batch))
+        {
+            Show(form);
+            var tabs = Find<TabControl>(form);
+            tabs.SelectedIndex = tabs.TabPages.Cast<TabPage>().ToList().FindIndex(t => t.Text == "Сметки");
+            Pump();
+            Shot(form, Path.Combine(folder, "settings-accounts.png"));
         }
     }
 

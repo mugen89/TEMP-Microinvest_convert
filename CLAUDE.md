@@ -29,11 +29,15 @@ found in them, the scripts that check them) goes to `private/`, which git ignore
 - **`Deal_Type.md` is the contract with the accountant.** A change of a deal
   type rule changes that file in the same commit (a test compares its table
   with `DealTypes`). It is in Bulgarian; every rule has a number and a source.
-- **The output is BIFF8 `.xls`, every cell of „Операции" is text.** Делта Pro
-  does not read `.xlsx`. Amounts have a decimal dot; dates are `yyyy-MM-dd`.
-- **Columns Q–AA stay empty** until the protocols are done; VIES (O) is empty
-  for purchases; P = C. All three are the owner's decisions. Foreign invoices
-  too: the owner chose „invoice only" (2026-11-23).
+- **The output is BIFF8 `.xls`, every cell of „Операции" is text – except VIES
+  (O),** a number in the format General: Делта Pro refuses it as text (the owner,
+  2026-12-09; `DeltaWorkbook`). Делта Pro does not read `.xlsx`. Amounts have a
+  decimal dot; dates are `yyyy-MM-dd`.
+- **Columns Q–AA stay empty** until the protocols are done; P = C. Both are the
+  owner's decisions. **VIES (O) is never empty:** 1, unless the deal type of a
+  sale says otherwise – purchases, foreign invoices and payments too (the owner,
+  2026-12-09; it was empty for them until 1.3.0). Foreign invoices: the owner
+  chose „invoice only" (2026-11-23).
 - **Columns of the source are matched by position, never by header text** — the
   headers drift in the right part of the sales export. Two sales layouts exist
   (47 columns; 44 until July 2026); `AiFile` recognises them. The foreign export
@@ -43,6 +47,13 @@ found in them, the scripts that check them) goes to `private/`, which git ignore
   (4111 and 1 → 4111/1; 411/1 and 1 → 411/1/1). Digits are never split — the
   owner's decision. `AccountText` cleans only slashes and spaces that cannot mean
   anything else; whatever could mean two things is an error, not a guess.
+- **What the user may do about the accounts of the file** (1.4.0, the owner's
+  request): cut the main account to its first three digits (3021 and 8 → 302/8;
+  `TrimAccounts`, off by default; never a client format, never the cash account
+  of the settings) and send the amounts of an account in one currency to another
+  account (431 in USD → 432; `CurrencyAccounts`, window „Сметки по валути"). Such
+  an account is kept in its currency, also with „Само в евро". What the user
+  wrote for an account always wins over the cut (`AccountCodes.Format`).
 - **Purchases „без ДДС дневник" → deal type 3** (the owner's choice since 1.1.0;
   it was 1). For a supplier from abroad that is a warning (`ForeignNoDiary`): with
   a protocol the document would be in the ledger twice.
@@ -113,7 +124,7 @@ found in them, the scripts that check them) goes to `private/`, which git ignore
 | `Data` | the database: `Database` (schema), `RateStore`, `ClientStore`, `SettingStore` |
 | `Core/Checks` | `CheckCatalog`: every check, its meaning, severity and the fields that answer it |
 | `App` | `AppState` (settings, clients, rates), `RatesService` (when rates are downloaded, and who is told) |
-| `App/Forms` | `MainForm` (start window: tabs AI Accounting and „Други формати", `IHub`), `ModuleCard`, `FormatCard`, `ModuleForm` (one window per module or format), `WorkView` (3 files), `EditHistory` (undo), `AccountingDateForm`, `FormatSettingsForm`, `RatesForm`, `ClientsForm`, `SettingsForm`, `UpdateForm` |
+| `App/Forms` | `MainForm` (start window: tabs AI Accounting and „Други формати", `IHub`), `ModuleCard`, `FormatCard`, `ModuleForm` (one window per module or format), `WorkView` (3 files), `EditHistory` (undo), `AccountingDateForm`, `CurrencyAccountsForm` (an account per currency), `FormatSettingsForm`, `RatesForm`, `ClientsForm`, `SettingsForm`, `UpdateForm` |
 | `App/Forms/Checks` | `ChecksForm` and its pages; they talk to the opened file through `ICheckHost` |
 | `App/Ui` | `Grid<T>` (Excel-like editing, filters), `FileDrop` (dropping files), `Controls` (`Dialogs`), `Theme` |
 | `App/Updates` | `UpdateService` (GitHub releases), `UpdateInstaller` (swap of the running .exe, kept versions), `Changelog` (CHANGELOG.md inside the program, for „Какво е ново" after an update) |

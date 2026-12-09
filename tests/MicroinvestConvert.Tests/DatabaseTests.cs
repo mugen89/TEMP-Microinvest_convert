@@ -181,6 +181,51 @@ public sealed class DatabaseTests : IDisposable
     }
 
     [Fact]
+    public void What_a_client_chose_about_its_accounts_is_kept()
+    {
+        var clients = new ClientBook(new ClientStore(Database.Open(PathOf())));
+        var client = new ClientSettings { Name = "Фирма", TrimAccounts = true };
+        client.CurrencyAccounts.Set("431", "USD", "432");
+        client.CurrencyAccounts.Set("501", "GBP", "502/1");
+        clients.Save(client);
+        clients.Save(new ClientSettings { Name = "Втора", TrimAccounts = false });
+        clients.Save(new ClientSettings { Name = "Трета" });
+
+        var again = new ClientBook(new ClientStore(Database.Open(PathOf())));
+        var first = again.All.Single(c => c.Name == "Фирма");
+        Assert.Equal(true, first.TrimAccounts);
+        Assert.Equal(["501 GBP 502/1", "431 USD 432"], first.CurrencyAccounts.Select(e => $"{e.Account} {e.Currency} {e.Target}"));
+        Assert.Equal((false, (bool?)null), (again.All.Single(c => c.Name == "Втора").TrimAccounts, again.All.Single(c => c.Name == "Трета").TrimAccounts));
+
+        first.CurrencyAccounts.Remove("431", "USD");
+        first.TrimAccounts = null;
+        again.Save(first);
+        var third = new ClientBook(new ClientStore(Database.Open(PathOf()))).All.Single(c => c.Name == "Фирма");
+        Assert.Equal((null, "502/1"), (third.TrimAccounts, Assert.Single(third.CurrencyAccounts).Target));
+
+        again.Delete(first);
+        Assert.Equal(0L, Sql("SELECT COUNT(*) FROM ClientCurrencyAccounts"));
+    }
+
+    [Fact]
+    public void A_file_of_1_3_is_brought_up_to_date_and_1_3_can_still_write_it()
+    {
+        // The schema of 1.3.0: the first step only.
+        Sql(Database.Schema[0] + "; INSERT INTO Clients (Name, Created) VALUES ('Фирма', '2026-12-01 10:00:00'); PRAGMA user_version = 1;");
+
+        var client = Assert.Single(new ClientStore(Database.Open(PathOf())).Load());
+        Assert.Equal(("Фирма", (bool?)null), (client.Name, client.TrimAccounts));
+        Assert.Equal((long)Database.Schema.Count, Sql("PRAGMA user_version"));
+        Assert.True(File.Exists(PathOf() + ".v1"));
+
+        // What 1.3.0 writes, word for word: it knows nothing of the new column and table.
+        Sql("INSERT INTO Clients (Name, Eik, VatNumber, Note, PurchaseVatAccount, SaleVatAccount, CashAccount, Created) " +
+            "VALUES ('Друга', '', '', '', '', '', '', '2026-12-09 10:00:00'); " +
+            "UPDATE Clients SET Name = 'Фирма 2', Eik = '', VatNumber = '', Note = '', PurchaseVatAccount = '', SaleVatAccount = '', CashAccount = '' WHERE Name = 'Фирма';");
+        Assert.Equal(["Фирма 2", "Друга"], new ClientStore(Database.Open(PathOf())).Load().Select(c => c.Name));
+    }
+
+    [Fact]
     public void Changes_and_deletion_are_kept()
     {
         var clients = new ClientBook(new ClientStore(Database.Open(PathOf())));

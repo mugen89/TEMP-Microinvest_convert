@@ -55,7 +55,7 @@ public class DealTypeDocumentTests
             string[] cells = Cells(Lines.First(l => l.StartsWith($"| {deal.Code} |", StringComparison.Ordinal)));
             Assert.Equal(deal.Name, cells[1]);
             Assert.Equal(deal.LedgerText, cells[2]);
-            Assert.Equal(deal.Side == DealSide.Purchase ? "–" : deal.Vies.ToString(CultureInfo.InvariantCulture), cells[3]);
+            Assert.Equal(deal.Vies.ToString(CultureInfo.InvariantCulture), cells[3]);   // never empty, purchases too
         }
     }
 
@@ -181,7 +181,38 @@ public class DealTypeDocumentTests
 
         string line = Lines.Single(l => l.StartsWith(start, StringComparison.Ordinal));
         Assert.Equal(Regex.Matches(line, "`([^`]*)`").Select(m => m.Groups[1].Value.Replace(@"\|", "|")),
-            [cells[OperationsLayout.Amounts], cells[OperationsLayout.Accounts], cells[OperationsLayout.DealType]]);
+            [cells[OperationsLayout.Amounts], cells[OperationsLayout.Accounts], cells[OperationsLayout.DealType], cells[OperationsLayout.Vies]]);
+    }
+
+    [Theory]
+    [InlineData("| покупка 100,00 + 20% по 3021 и подсметка 8 |", false, "", 0)]
+    [InlineData("| същата, само първите 3 цифри |", true, "", 0)]
+    [InlineData("| покупка за 1 000,00 + 20% USD, 401 в USD → 402 |", false, "USD", 0)]
+    [InlineData("| плащането ѝ в брой, 501 в USD → 502 |", false, "USD", 1)]
+    public void The_examples_of_accounts_come_out_as_written(string start, bool trim, string currency, int row)
+    {
+        var settings = new ConverterSettings { TrimAccounts = trim };
+        settings.CurrencyAccounts.Set("401", "USD", "402");
+        settings.CurrencyAccounts.Set("501", "USD", "502");
+        var options = new ConverterOptions(settings);
+        var sheet = currency.Length > 0
+            ? new TestSheet(Layout.Purchases).Purchase(1d, "1", 1000, 200, ("T", currency), ("AH", "В брой"), ("AJ", "501"))
+            : new TestSheet(Layout.Purchases).Purchase(1d, "1", 100, 20, ("K", "3021"), ("M", "8"));
+        var batch = sheet.Read();
+        new DocumentProcessor(options, new SomeRates().Add("USD", "10.06.2026", 1.25m)).Process(batch);
+        string[] cells = OperationRows.Build(batch, options)[row].Cells;
+
+        string line = Lines.Single(l => l.StartsWith(start, StringComparison.Ordinal));
+        Assert.Equal(Regex.Matches(line, "`([^`]*)`").Select(m => m.Groups[1].Value.Replace(@"\|", "|")),
+            [cells[OperationsLayout.Amounts], cells[OperationsLayout.Accounts], cells[OperationsLayout.DealType], cells[OperationsLayout.Vies]]);
+    }
+
+    [Fact]
+    public void The_vies_of_every_row_is_one_unless_a_sale_says_otherwise()
+    {
+        Assert.Contains("никога не е празна", string.Join("\n", Lines));
+        Assert.DoesNotContain(Lines, l => l.StartsWith("| празно |", StringComparison.Ordinal));
+        Assert.Equal(["`1`", "`1`"], Row("VIES (O)")[1..]);
     }
 
     [Fact]

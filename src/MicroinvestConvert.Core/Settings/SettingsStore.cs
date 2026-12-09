@@ -117,6 +117,7 @@ public sealed class SettingsStore(string path)
         g.DefaultCashAccount ??= "";
         g.Accounts = new Dictionary<string, string>(g.Accounts ?? [], StringComparer.OrdinalIgnoreCase);
         g.AccountCurrencies = new Dictionary<string, string>(g.AccountCurrencies ?? [], StringComparer.OrdinalIgnoreCase);
+        g.CurrencyAccounts = CurrencyAccountList.Cleaned(g.CurrencyAccounts);
         g.ChecksOff = (g.ChecksOff ?? []).Where(c => !string.IsNullOrWhiteSpace(c)).Distinct().ToList();
         g.TolerancePerLine = Math.Clamp(g.TolerancePerLine, 0m, 1m);
         g.TolerancePerDocument = Math.Clamp(g.TolerancePerDocument, 0m, 10m);

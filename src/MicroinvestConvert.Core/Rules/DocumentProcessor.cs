@@ -153,32 +153,41 @@ public sealed class DocumentProcessor
 
     // ----- accounts -----
 
+    // The accounts of the partner and of the payment are in the currency of the document; those of the
+    // rows in the currency of each row.
+    private string AccountOf(OperationDocument doc, LedgerLine line) => AccountCodes.Format(line.Account, line.Analytic, Options, doc.CurrencyOf(line));
+
+    private string MarkOf(OperationDocument doc, LedgerLine line) => Options.AccountCurrency(line.Account, line.Analytic, doc.CurrencyOf(line));
+
     private void ResolveAccounts(OperationDocument doc)
     {
         bool purchase = doc.Kind.IsPurchaseSide();
+        string currency = doc.DocumentCurrency;
 
-        doc.CounterAccountOut = AccountCodes.Format(doc.CounterAccount, "", Options);
+        doc.CounterAccountOut = AccountCodes.Format(doc.CounterAccount, "", Options, currency);
         CheckAccount(doc, doc.CounterAccountOut, IssueCode.MissingCounterAccount,
             purchase ? "сметката на доставчика (Кт)" : "сметката на клиента (Дт)");
 
-        string cash = doc.CashAccount.Length > 0 ? doc.CashAccount : Options.DefaultCashAccount;
-        doc.CashAccountOut = AccountCodes.Format(cash, "", Options);
+        bool cashInFile = doc.CashAccount.Length > 0;
+        string cash = cashInFile ? doc.CashAccount : Options.DefaultCashAccount;
+        doc.CashAccountOut = AccountCodes.Format(cash, "", Options, currency, fromFile: cashInFile);
         bool cashRow = doc.IsCash && Options.General.CashRows;
         if (cashRow) CheckAccount(doc, doc.CashAccountOut, IssueCode.MissingCashAccount, "касовата сметка (плащане в брой)");
 
-        foreach (var group in doc.Lines.GroupBy(l => l.AccountKey))
+        foreach (var group in doc.Lines.GroupBy(l => (l.AccountKey, doc.CurrencyOf(l))))
         {
-            string account = AccountCodes.Format(group.First().Account, group.First().Analytic, Options);
+            string account = AccountOf(doc, group.First());
             string what = purchase ? "счетоводната сметка (Дт)" : "приходната сметка (Кт)";
             string rows = string.Join(", ", group.Select(l => l.SourceRow).Distinct());
             CheckAccount(doc, account, IssueCode.MissingAccount, $"{what} на ред {rows}");
         }
 
-        string partnerMark = Options.AccountCurrency(doc.CounterAccount, ""), cashMark = cashRow ? Options.AccountCurrency(cash, "") : "";
+        string partnerMark = Options.AccountCurrency(doc.CounterAccount, "", currency);
+        string cashMark = cashRow ? Options.AccountCurrency(cash, "", currency) : "";
         doc.CounterCurrency = CurrencyRules.WrittenWith(doc, partnerMark, isPartner: true, Options);
         doc.CashCurrency = CurrencyRules.WrittenWith(doc, cashMark, isPartner: false, Options);
         CurrencyRules.CheckAccounts(doc, Options, doc.Lines
-            .Select(l => (AccountCodes.Format(l.Account, l.Analytic, Options), Options.AccountCurrency(l.Account, l.Analytic)))
+            .Select(l => (AccountOf(doc, l), MarkOf(doc, l)))
             .Append((doc.CounterAccountOut, partnerMark))
             .Append((doc.CashAccountOut, cashMark)));
     }
@@ -187,7 +196,7 @@ public sealed class DocumentProcessor
     private string CurrencyOfSegment(OperationDocument doc, bool isVat, List<LedgerLine> lines)
     {
         if (doc.CounterCurrency.Length > 0 || isVat) return doc.CounterCurrency;
-        var own = lines.Select(l => CurrencyRules.WrittenWith(doc, Options.AccountCurrency(l.Account, l.Analytic), isPartner: false, Options)).Distinct().ToList();
+        var own = lines.Select(l => CurrencyRules.WrittenWith(doc, MarkOf(doc, l), isPartner: false, Options)).Distinct().ToList();
         return own.Count == 1 ? own[0] : "";
     }
 
@@ -253,7 +262,7 @@ public sealed class DocumentProcessor
         foreach (var deal in Ordered(doc, doc.Lines, l => l.DealType))
         {
             var vatLines = new List<LedgerLine>();
-            foreach (var account in Ordered(doc, deal, l => AccountCodes.Format(l.Account, l.Analytic, Options)))
+            foreach (var account in Ordered(doc, deal, l => AccountOf(doc, l)))
             {
                 var lines = account.ToList();
                 segments.Add(NewSegment(doc, account.Key, NameOf(lines), false, deal.Key, lines,

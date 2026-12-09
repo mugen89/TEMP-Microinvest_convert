@@ -199,8 +199,7 @@ internal sealed partial class WorkView
     private IEnumerable<Posting> PostingsOf(OperationDocument doc)
     {
         string one = IsPurchase ? "Кт" : "Дт", many = IsPurchase ? "Дт" : "Кт";
-        string vies = IsPurchase ? "" : "VIES " + (doc.ViesOverride?.ToString(CultureInfo.InvariantCulture)
-                                                   ?? string.Join(";", doc.Segments.Select(s => s.Vies).Distinct()));
+        string vies = "VIES " + OperationRows.Vies(doc);
 
         var total = new Posting(one, doc.CounterAccountOut, "", doc.TotalGross, With(doc.TotalInCurrency, doc.CounterCurrency), vies, true);
         if (!IsPurchase) yield return total;

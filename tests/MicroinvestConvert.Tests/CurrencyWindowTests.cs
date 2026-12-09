@@ -679,6 +679,46 @@ public sealed class CurrencyWindowTests : IDisposable
     }, app => app.Save(new ClientSettings { Name = "Фирма" }));
 
     [Fact]
+    public void An_account_for_one_currency_is_added_and_removed() => WithClientsForm((form, app) =>
+    {
+        Field<TextBox>(form, "_source").Text = "431";
+        Field<TextBox>(form, "_forCurrency").Text = "usd";
+        Click(form, "Добави сметка");
+        Assert.Contains("Въведете сметката в Делта Pro за сумите в USD", Assert.Single(_messages));
+        Field<TextBox>(form, "_target").Text = "432";
+        Field<TextBox>(form, "_currency").Text = "USD";
+        Click(form, "Добави сметка");
+        Assert.Contains("оставете „валута“ празна", _messages[1]);
+        Field<TextBox>(form, "_currency").Text = "";
+        Click(form, "Добави сметка");
+
+        var accounts = (DataGridView)Field<Control>(form, "_accounts");
+        Assert.Equal(("431", "USD", "432", ""), (Cell(accounts, "Сметка във файла", 0), Cell(accounts, "За валута", 0), Cell(accounts, "В Делта Pro", 0), Cell(accounts, "Валута", 0)));
+        var kept = Assert.Single(Assert.Single(new AppState(SettingsPath, rateSource: new FakeSource()).Clients.All).CurrencyAccounts);
+        Assert.Equal(("431", "USD", "432"), (kept.Account, kept.Currency, kept.Target));
+        Assert.Empty(app.Clients.All[0].Accounts);
+
+        accounts.Rows[0].Selected = true;
+        Click(form, "Премахни избраните");
+        Assert.Empty(Assert.Single(new AppState(SettingsPath, rateSource: new FakeSource()).Clients.All).CurrencyAccounts);
+    }, app => app.Save(new ClientSettings { Name = "Фирма" }));
+
+    [Fact]
+    public void How_a_client_s_main_accounts_are_cut_is_chosen_from_a_list() => WithClientsForm((form, app) =>
+    {
+        var grid = (DataGridView)Field<Control>(form, "_clients");
+        bool? Kept() => Assert.Single(new AppState(SettingsPath, rateSource: new FakeSource()).Clients.All).TrimAccounts;
+
+        Assert.Equal("", Cell(grid, "✎ Осн. сметка", 0));
+        Choose(grid, "✎ Осн. сметка", 0, "3 цифри");
+        Assert.Equal(true, Kept());
+        Choose(grid, "✎ Осн. сметка", 0, "цялата");
+        Assert.Equal(false, Kept());
+        Choose(grid, "✎ Осн. сметка", 0, "");
+        Assert.Null(Kept());
+    }, app => app.Save(new ClientSettings { Name = "Фирма" }));
+
+    [Fact]
     public void The_client_of_an_open_file_is_offered() => WithClientsForm((form, app) =>
     {
         Click(form, "Добави „Тестова Фирма ЕООД“");
@@ -833,6 +873,18 @@ public sealed class CurrencyWindowTests : IDisposable
         grid.EditingControl!.Text = text;
         grid.NotifyCurrentCellDirty(true);
         Assert.True(grid.EndEdit());
+        Pump();
+    }
+
+    private static void Choose(DataGridView grid, string header, int row, string item)
+    {
+        grid.CurrentCell = grid[Column(grid, header).Index, row];
+        Assert.True(grid.BeginEdit(false));
+        var combo = Assert.IsAssignableFrom<ComboBox>(grid.EditingControl);
+        Assert.Contains(item, combo.Items.Cast<object>().Select(o => o.ToString()));
+        combo.SelectedItem = item;
+        Pump();
+        grid.EndEdit();
         Pump();
     }
 

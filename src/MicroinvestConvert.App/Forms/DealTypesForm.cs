@@ -29,7 +29,7 @@ internal sealed class DealTypesForm : AppForm
         grid.SetHeights(26, 30);
         grid.AddColumn(new() { Header = "Вид сделка", Width = 340, Get = d => d.Label, SortKey = d => d.Code });
         grid.AddColumn(new() { Header = "Къде влиза", Width = 190, Get = d => d.LedgerText });
-        grid.AddColumn(new() { Header = "VIES", Width = 62, Center = true, Get = d => d.Side == DealSide.Sale ? d.Vies.ToString() : "" });
+        grid.AddColumn(new() { Header = "VIES", Width = 62, Center = true, Get = d => d.Vies.ToString() });
         grid.AddColumn(new() { Header = "Откъде идва в тази версия", Width = 300, Fill = true, Get = d => Sources[d.Code] });
         grid.StyleCell = (d, _, style) =>
         {

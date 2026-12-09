@@ -16,17 +16,18 @@ What is going on in this project: what the program does, what was decided and by
 
 ---
 
-## 1. Where things stand (2026-12-02)
+## 1. Where things stand (2026-12-09)
 
 | | |
 |---|---|
 | **Published** | **1.1.0** (tag `v1.1.0`, commit `3799606`), **1.1.1** (tag `v1.1.1`, commit `b41f29c`), **1.2.0** (tag `v1.2.0`, the code is commit `c5c09ab`) – currency, exchange rates, a database, clients, **1.2.1** (tag `v1.2.1`, the code is commit `150d098`) – amounts in another currency are written with it, **1.2.2** (tag `v1.2.2`, the code is commit `bc0b98a`) – the rates of a currency and their export – and **1.3.0** (tag `v1.3.0`, the code is commit `24ea716`) – „Други формати“. 1.0.0 was only ever a program on the owner's computer |
+| **Ready, not published** | **1.4.0** – VIES (O) always filled and written as a number; on request the main account of the file cut to three digits; another account for the amounts in one currency („Сметки по валути“). It waits for the owner's word |
 | **Modules** | Покупки, Продажби, Чуждестранни – exports of AI Accounting → `.xls` for Делта Pro, everything in euro. **1.3.0** adds „Други формати“ – the files of a client's own program, read with a setup made for it; the first is Client_1 (sales: invoices and credit notes) |
-| **Tests** | 679, green on the computer and on GitHub |
-| **With the accountant** | `Deal_Type.md`: 76 rows with a box to tick, 30 questions – ДФ1–ДФ3 and В30 are new, about Client_1. Nothing has come back yet; В5, В17, В20, В23 and В27 carry the owner's decision |
-| **Never done yet** | **importing a written file into Делта Pro** – of Client_1 too |
-| **Update in the program** | works: the owner's copy followed every release from inside the program, 1.1.0 → 1.1.1 → 1.2.0 → 1.2.1 → 1.2.2, the last one the very file that was published; the three before it are kept |
-| **Next** | the owner tests 1.3.0 with the files of Client_1; the accountant: 1.2.2 and В30 – what comes back goes into `Deal_Type.md` §8; the import into Делта Pro; then the dynamic setup (`Later.md`) and §7 |
+| **Tests** | 714 on the computer (1.3.0: 679, green on GitHub too) |
+| **With the accountant** | `Deal_Type.md`: 80 rows with a box to tick, 30 questions – См1–См5 (the accounts of the file) are new in 1.4.0. Nothing has come back from the accountant yet; В5, В17, В19, В20, В23, В27 and В28 carry the owner's decision (В19 and В28 since 2026-12-09) |
+| **Never done yet** | **importing a file of 1.4.0 into Делта Pro.** A test with Делта Pro found what 1.4.0 changes (2026-12-09) |
+| **Update in the program** | works: the owner's copy followed every release from inside the program, 1.1.0 → 1.1.1 → 1.2.0 → 1.2.1 → 1.2.2 → 1.3.0, the last one the very file that was published; the three before it are kept |
+| **Next** | **the owner's word on 1.4.0** – a release, and whether „Сметки по валути“ marks the right currencies (§7); then its import into Делта Pro; the accountant on 1.2.2 and В30 (what comes back goes into `Deal_Type.md` §8); then the dynamic setup (`Later.md`) and §7 |
 
 ---
 
@@ -38,11 +39,11 @@ It is a spin-off. The mapping to Делта Pro comes from the owner, who is not
 
 | Project | What it is | Size |
 |---|---|---|
-| `src/MicroinvestConvert.Core` | reading, client formats, rules, checks, writing, exchange rates | 43 files, 6 100 lines |
-| `src/MicroinvestConvert.Data` | the database | 4 files, 450 lines |
-| `src/MicroinvestConvert.App` | the windows and the update | 35 files, 7 900 lines |
+| `src/MicroinvestConvert.Core` | reading, client formats, rules, checks, writing, exchange rates | 43 files, 6 300 lines |
+| `src/MicroinvestConvert.Data` | the database | 4 files, 480 lines |
+| `src/MicroinvestConvert.App` | the windows and the update | 36 files, 8 300 lines |
 | `tools/MicroinvestConvert.Cli` | `miconvert <file> [<file> …] --rows --issues` for comparing two versions; `miconvert rates` | 1 file |
-| `tests/MicroinvestConvert.Tests` | 679 tests, all with invented data | 21 files, 7 900 lines |
+| `tests/MicroinvestConvert.Tests` | 714 tests, all with invented data | 22 files, 8 500 lines |
 
 .NET 9, WinForms, xUnit; ExcelDataReader reads, NPOI writes the old `.xls`, SQLite (Microsoft.Data.Sqlite) keeps the rates and the clients.
 
@@ -67,7 +68,7 @@ It is a spin-off. The mapping to Делта Pro comes from the owner, who is not
 4. **Read.** `AiReader` joins the rows of a document (№, type, number, partner). Every amount becomes one `LedgerLine` in one `LedgerBucket` – the ledger column it was found in – and in the currency of its row; a row with amounts in several columns is split. Nothing is decided here. A client format reads its own rows into the same `LedgerLine`s; its settings give the accounts and the deal type (`LedgerLine.PresetDealType`, which stands instead of the rules).
 5. **Decided.** `DocumentProcessor` goes over the document: who and what → accounting date → how it becomes euro (`CurrencyRules`) → deal types (`PurchaseRules`, `SaleRules`, `ForeignRules`) → accounts → the amounts of columns A and B → totals → duplicates and exchange rates → the checks that are off or ticked. It keeps no state and runs again after every correction.
 6. **Looked at and corrected.** In the windows; every correction goes through `TrySet`, can be taken back to what the file says, and undone step by step (`EditHistory`, 20 steps).
-7. **Written.** `OperationRows` makes the texts of columns A–AA, `DeltaWorkbook` writes the `.xls` aside and swaps it in, then reads it back and compares every cell with what had to be written; a difference is reported.
+7. **Written.** `OperationRows` makes the texts of columns A–AA, `DeltaWorkbook` writes the `.xls` aside and swaps it in, then reads it back and compares every cell with what had to be written; a difference is reported. Every cell is text, except VIES (O): a number in the format General since 1.4.0, because Делта Pro does not take it as text.
 
 ### 3.2 The modules
 
@@ -78,8 +79,8 @@ It is a spin-off. The mapping to Делта Pro comes from the owner, who is not
 | Currency | by the official rate of the date, or of another date | the same | AI, or the rate of another date | euro |
 | Deal type (N) | AB → 3 · AC/AD: VAT is 20% or 9% → 2, no VAT → 3, fits no rate → 4 with a warning · AE/AF → 4 · AG = ДА → 3 · чл. 163а → held back | by the ledger column: 7, 11, 12, 13, 14, 15, 16, 17; nothing there → 1 with a warning | always 1 | one for all amounts, from its settings: 1 by default; „по правилата“ → 7 |
 | VAT | 453/1, after every account | 453/2, after every account | none: the protocol is entered in Делта Pro | its own (4532 by default), one amount per deal type |
-| VIES (O) | empty | 1; with 13 → 2; with 15 → 4 | empty | 1 |
-| Paid in cash | second row РКО, N = 1 | second row ПКО, N = 1 | second row РКО, N = 1 | – (the files do not say) |
+| VIES (O) | 1 (empty until 1.3.0) | 1; with 13 → 2; with 15 → 4 | 1 (empty until 1.3.0) | 1 |
+| Paid in cash | second row РКО, N = 1, O = 1 | second row ПКО, N = 1, O = 1 | second row РКО, N = 1, O = 1 | – (the files do not say) |
 | Protocol (Q–AA) | empty | empty | empty | empty |
 
 Every rule has a number in `Deal_Type.md` (П1–П17, Ч1–Ч8, Вл1–Вл12, ПР1–ПР13, ДФ1–ДФ3), with where it comes from.
@@ -87,10 +88,11 @@ Every rule has a number in `Deal_Type.md` (П1–П17, Ч1–Ч8, Вл1–Вл12
 ### 3.3 Accounts, dates, amounts
 
 - **Accounts** are written as the file has them: main, „/“, sub. 4111 stays 4111; 4111 and 1 is 4111/1; 411/1 and 1 is 411/1/1. Only slashes and spaces that cannot mean anything else are cleaned; `411 1` or `411.1` is an error, not a guess. Where Делта Pro has another number, it is set once in „Проверки → Сметки“, for the client or for everybody.
+- **The user's choices about accounts** (since 1.4.0). *The first three digits:* on request the main account of the file is cut to three digits and its sub-account stays – 3021 and 8 is 302/8, 4111 is 411; for the client or for everybody, in „Проверки → Сметки“, „Фирми“ or „Настройки → Сметки“. An account typed by the user stays whole, and so does the cash account of the settings; a client format is never cut. *An account for a currency:* „Сметки по валути“ lists every account of the file once for every currency it comes in – 431 in EUR and 431 in USD – and the USD can go to 432. The supplier or client and the cash account follow the currency of the document, an account of a row that of its row; a document in several currencies keeps the common account for its partner. What is chosen for a currency comes before everything else (`AccountCodes.Format`).
 - **Accounting date (C)** is the first day of the tax period, but never before the document; a document from a month after its period is an error. With „Сч. дата = дата на документа“ it is the document date. „Сч. дата…“ sets it for the chosen or all shown documents: one date (never before a document), the date of each, or back to the rule. **P = C.**
 - **Cents.** Every amount is rounded on its own. First the VAT amounts of a deal type add up to what they are as one amount, then the bases take the rest, so the document always adds up to its total (`RoundSegments`). Client_1 by default rounds every base and VAT of its file on its own, as the accountant did by hand: its program writes more than two decimals, so a document may miss the total of the file by a cent; „Суми“ in its settings switches to the way above.
 - **Everything is in euro** (since 1.2.0), whatever the date. An amount in another currency is **divided** by the units for one euro on the date of the document – or on another day, or by a typed rate; leva by 1.95583. Amounts are added up in their currency first and divided once. Foreign invoices keep the euro of AI until another date or rate is chosen, and are compared with the official rate. [`Currency.md`](Currency.md)
-- **The currency in column A** (since 1.2.1). Every amount of a document in another currency carries it as in `Model.xls`: `euro (currency|rate|fixing)`, the payment row too. The sample multiplies, so the rates are euro for one unit – with as many digits as give the amount back to the cent. Leva and documents in several currencies are in euro only; so is everything with the setting, or an account marked with EUR in „Проверки → Сметки“. An account marked with a currency takes only documents in it.
+- **The currency in column A** (since 1.2.1). Every amount of a document in another currency carries it as in `Model.xls`: `euro (currency|rate|fixing)`, the payment row too. The sample multiplies, so the rates are euro for one unit – with as many digits as give the amount back to the cent. Leva and documents in several currencies are in euro only; so is everything with the setting, or an account marked with EUR in „Проверки → Сметки“. An account marked with a currency takes only documents in it. An account chosen for a currency in „Сметки по валути“ is kept in it: its amounts carry the currency also with the setting „Само в евро“ – but not one chosen for leva (since 1.4.0).
 
 ### 3.4 When a document is not written
 
@@ -104,10 +106,11 @@ A missing number, date, type or account; an account that cannot be written; cash
 | Module (`ModuleForm` + `WorkView`) | one per module and one per client format (for all its files), all may be open at once. Documents, the rows of the chosen one, how it will be posted, the exact rows of the file, what was read. „← Начало“ hides it with its file and corrections |
 | The grids (`Grid<T>`) | as in Excel: a block pasted over a larger selection is repeated; Ctrl+D and Ctrl+R fill; Ctrl+Z and „Отмени“ undo, 20 steps, also what was corrected in „Проверки“; a filter on every column of the documents (Ctrl+Shift+L takes them off); Ctrl+F goes to the search |
 | Сч. дата… (`AccountingDateForm`) | the accounting date of the chosen or of all shown documents |
+| Сметки по валути (`CurrencyAccountsForm`) | from the toolbar of a file with a document in another currency, and from „Проверки → Сметки“: every account of the file once for every currency it comes in, with its role, documents and the common account; the account in Делта Pro for each, typed, pasted or filled as in Excel; the rows in a currency other than euro coloured; kept for the client or for everybody (since 1.4.0) |
 | Настройки на формата (`FormatSettingsForm`) | of a client format: its name, Дт and the Кт of each amount, the VAT account and how VAT is split, the deal type, the texts of K, the rounding, the partner for a person; kept in the database |
 | Проверки (`ChecksForm`) | beside the module; what is changed in one shows in the other. Pages: Всички проверки · ДДС · Вид сделка · Сметки · Контрагенти (without ДДС for Чуждестранни) |
 | Валутни курсове (`RatesForm`) | the starting date, by itself at the start or with the button; the rates of a day, or of a currency – every day, three months back, three calendar months; export to Excel |
-| Фирми (`ClientsForm`) | the clients in the database; made with a name only |
+| Фирми (`ClientsForm`) | the clients in the database; made with a name only. For each: its VAT and cash accounts, whether its main accounts are cut to three digits („Осн. сметка“), its accounts under another number, in a currency or for a currency |
 | Настройки, Видове сделки, Обновяване, Какво е ново | small windows over the one they were opened from |
 
 A setting changed in one window is in force in all open ones. Corrections live only in memory until the file is written; leaving them behind is asked about.
@@ -180,6 +183,8 @@ An **error** holds the document back and cannot be switched off. A **warning** c
 | Сч. дата = дата на документа | off | 1.0.0 |
 | Second row for cash; cash account when the file has none | on; none | 1.0.0 |
 | Checks that are off; accounts under another number | none | 1.1.0; 1.0.0 |
+| **The main account of the file – only its first three digits** | off; an exception per client | **1.4.0** |
+| **Accounts for a currency** („Сметки по валути“) | none | **1.4.0**, for everybody in `settings.json`, for a client in the database |
 | **Starting date of the exchange rates** | **empty = nothing is downloaded** | 1.2.0, in the database |
 | Exchange rates by themselves at the start | on (with an empty date it does nothing) | 1.2.0, in the database |
 | **Документ във валута (A)** | **with its currency**: `евро (валута\|курс\|фиксинг)` | **1.2.1** – before: only on marked accounts |
@@ -223,7 +228,7 @@ A pushed tag `vX.Y.Z` makes the release (`.github/workflows/release.yml`): it ha
 | Account = main „/“ sub, exactly as in the file. The first version split 4111 into 411/1; that was rejected the same day | `AccountText`, В17 |
 | The `%` shorthand of the sample is not used; VAT goes to 453/1 and 453/2, and these change only in a separate window | Настройки → ДДС сметки |
 | Purchases by the calculated VAT: 20% or 9% → 2, none → 3, anything else → 4. 5 and 6 are not made | П2–П11 |
-| Sales by the ledger column; VIES only for sales | ПР1–ПР9, §5 of `Deal_Type.md` |
+| Sales by the ledger column; VIES by the deal type only for sales (the rest: empty until 1.3.0, 1 since 1.4.0) | ПР1–ПР9, §5 of `Deal_Type.md` |
 | P = C; R, T, U and everything from V on stay empty (Q and S are part of the same protocol block, so they do too) | `Output_Format.md` |
 | Currency conversion only noted for now | `Later.md` |
 | VAT after every account | В23, since 1.1.0 |
@@ -239,6 +244,10 @@ A pushed tag `vX.Y.Z` makes the release (`.github/workflows/release.yml`): it ha
 | A database beside the program; a client is made freely, without an ЕИК | `MicroinvestConvert.Data`, `ClientsForm` |
 | „Валутни курсове“ opens from the start form; a chosen currency – all days, three months back from its last rate, three calendar months up to it; what is shown can be exported | `RatesForm`, `RateCalendar.PeriodOf`, `RatesWorkbook`, since 1.2.2 |
 | **Amounts in another currency are written with it**, as the footnote of `Model.xls` says. 1.2.0 did it only for marked accounts; that was rejected the same day | `CurrencyNotation`, Вл10, since 1.2.1 |
+| **VIES (O) is never empty** (2026-12-09): 1 wherever nothing else is said – purchases, foreign invoices, payments | `OperationRows.Vies`, `Deal_Type.md` §5 and В19, since 1.4.0 |
+| **Column O in the format General**, as a number: Делта Pro does not take it as text. Only this column changes (2026-12-09) | `DeltaWorkbook`, since 1.4.0 |
+| **The main account cut to its first three digits, when the user chooses so** – 3021 and 8 → 302/8 (2026-12-09) | `AccountCodes.Trim`, См2 |
+| **Another account for the amounts of an account in one currency** (2026-12-09): a window like Excel that lists an account once per currency, marks the currencies, and keeps the choice | `CurrencyAccountsForm`, См4, В28 |
 | **„Други формати“** (2026-12-02): a tab of its own with Приходи and Разходи apart; ready setups chosen from a list first, the dynamic setup after them; the accounts of a format in its settings, the VAT accounts apart; the accounting dates as in Scheti; an Excel feel in the grid | `FormatCard`, `FormatSettingsForm`, `AccountingDateForm`, `Grid<T>` |
 
 **Assumed here, waiting for an accountant** (the number is the question or the rule in `Deal_Type.md`):
@@ -260,10 +269,30 @@ A pushed tag `vX.Y.Z` makes the release (`.github/workflows/release.yml`): it ha
 | Several amounts in a currency carry it each, with `;` – `::` is only for material accounts | В29 |
 | Client_1: deal type 1, as in the manual import; credit notes like the invoices | ДФ1–ДФ3, В30 |
 | Client_1: E is the ЕИК without the country code; a firm without a VAT number has its ЕИК in F too | §7 |
+| „Сметки по валути“ marks the rows in a currency **other than euro** (the request said other than USD; the base currency is euro) | §7 |
+| An account chosen for a currency is kept in it: its amounts carry the currency also with „Само в евро“; one for leva only changes the account | См5 |
+| What the user typed for an account wins over the cut; the cash account of the settings and the accounts of a client format are never cut; only a first level of more than three digits is cut | См2 |
+| The partner and the cash account follow the currency of the document; a document in several currencies keeps the common account for its partner | См4 |
+| Two values in O (`2;4`) stay a text cell, with the warning – a number cannot hold them | В11 |
 
 ---
 
 ## 5. Log
+
+### 2026-12-09 — 1.4.0 (ready, not published): VIES always filled, and what the user may do about the accounts
+
+- **Asked** after a test with Делта Pro: VIES (O) always filled – 1 where it was empty; column O in the format General, because Делта Pro does not take it as text, and no other column changed; the user to have a say about the accounts of the file: on request only the first three digits of the main account (3021 and 8 → 302/8), and another account for the amounts in one currency (431 in EUR and in USD – the USD to 432) in a new window that feels like Excel, lists every account once per currency, marks the currencies and keeps the choice.
+- **Built – engine:**
+  - `OperationRows.Vies`: 1 for every row that had nothing – purchases, foreign invoices, the payment rows;
+  - `DeltaWorkbook`: O is a number in the format General (`2;4` stays text, in General too); the check after writing tells a number from a text;
+  - `AccountCodes.Format` with the currency of the amount and `AccountCodes.Trim`; `ConverterOptions.TrimAccounts`, `CurrencyAccount`, `AccountCurrency` with a currency; `OperationDocument.DocumentCurrency`; `DocumentProcessor` looks every account up in its currency;
+  - settings: `TrimAccounts` and `CurrencyAccounts` for everybody (`settings.json`) and per client – a new step of the database adds a column and the table `ClientCurrencyAccounts`; an older version reads both files as before;
+  - the CLI takes `--trim` and `--account-for 401:USD=402`.
+- **Built – windows:** „Сметки по валути“ (`CurrencyAccountsForm`) – from the toolbar and from „Проверки → Сметки“; on „Проверки → Сметки“ the box for the first three digits, shown before it is kept; in „Фирми“ the column „Осн. сметка“ and accounts for a currency; in „Настройки → Сметки“ the box for everybody and a column „За валута“; „Видове сделки“ and the details of a document show VIES 1 for purchases.
+- **Decided here** – the owner has not seen it yet: the rows marked are those in a currency other than euro (the request said USD; euro is the base); an account for a currency is kept in it, also with „Само в евро“ – leva excepted; the rest is in §4 under „Assumed here“.
+- **Found and fixed on the way:** with the box for three digits ticked, a row of „Проверки → Сметки“ typed back to the account of the file was not kept and would have been cut (a test found it before anything was committed).
+- **Verified:** §6.
+- **Not published:** waiting for the owner.
 
 ### 2026-12-02 — 1.3.0: „Други формати“, the files of a client's own program – Client_1 first
 
@@ -290,7 +319,8 @@ A pushed tag `vX.Y.Z` makes the release (`.github/workflows/release.yml`): it ha
   - four lines of the new tests had amounts that also stand in the files of Client_1 (§8) – changed before anything was committed.
 - **Found, not changed:** `settings.json` reads its enums strictly (§8); the exceptions of a client („Фирми“) reach the file of a format by the format's name, so renaming it loses them (`Later.md`).
 - **Verified:** §6.
-- **Published:** tag `v1.3.0`, with the owner's permission, for the owner to test it. The code was pushed first, and the tag was set when it was green on GitHub (`24ea716`).
+- **Published:** tag `v1.3.0`, with the owner's permission, for the owner to test it. The code was pushed first, and the tag was set when it was green on GitHub (`24ea716`). The code of 1.2.2 was offered 1.3.0 by GitHub, downloaded it, accepted the checksum and installed it over a copy of the published 1.2.2.
+- **Closed:** waiting for feedback on 1.3.0. The owner's copy had already updated itself to it from inside the program – the published file, with no error report.
 
 ### 2026-11-24 — 1.2.2: what „Валутни курсове“ shows, and its export
 
@@ -390,8 +420,8 @@ A pushed tag `vX.Y.Z` makes the release (`.github/workflows/release.yml`): it ha
 
 | What | How | Result |
 |---|---|---|
-| Amounts, VAT, cash rows, cell formats, dates | a separate script reads the source and the written `.xls` and computes everything again | 1.1: 11 exports, 495 documents, 0 problems. 1.2.0: 773 documents, 0 problems |
-| Deal types and VIES | recomputed the same way | 1.1: 495, 0 different. 1.2.0: 773, 1 different – the row of zeros (§7) |
+| Amounts, VAT, cash rows, cell formats, dates | a separate script reads the source and the written `.xls` and computes everything again | 1.1: 11 exports, 495 documents, 0 problems. 1.2.0: 773 documents, 0 problems. 1.4.0: 495 documents, 0 problems – O a number in General everywhere, every other cell text |
+| Deal types and VIES | recomputed the same way | 1.1: 495, 0 different. 1.2.0: 773, 1 different – the row of zeros (§7). 1.4.0: 495, 0 different, VIES 1 for every purchase |
 | Accounts | every account of column B against the source | 1.1: 495 documents and 35 cash rows, 0 wrong. 1.2.0: 773 and 43, 0 wrong |
 | Foreign export | all 27 cells of every row recomputed | 16 of 16; of two more exports 24 of 28 the same, the other 4 differ only in E (§7) |
 | **Exchange rates** | every number against the workbooks of the owner's script: 2026, 2025, parts of 2000, 2008 and 2009 | 22 024 numbers, 0 different |
@@ -404,14 +434,15 @@ A pushed tag `vX.Y.Z` makes the release (`.github/workflows/release.yml`): it ha
 | **The export of the rates** (1.2.2) | 84 days of a currency opened in Excel itself | dates and numbers, filters, no repair |
 | **Client_1 against the manual import** (2026-12-02) | the rows of the CLI against the workbook the accountant imported by hand, document by document (`private/checks/client1_manual.py`) | 3 972 invoices: A, B, the VAT and the totals the same; E differs in 43 – the ЕИК without the country code – and D in 1, by a space at the end; besides that only the form: N as one value (В10), P, a zero courier, the order of the amounts in one document. Its 66 credit notes are not in it |
 | **Nothing else changed** (2026-12-02) | the written files of all samples against 1.2.1, cell by cell, and every script of `private/checks` | 2 977 rows, 0 different |
+| **Only column O changed in 1.4.0** (2026-12-09) | the written files of 14 samples against those of 2026-12-02, cell by cell; the accounts, the foreign exports, Client_1 against its manual import | 5 048 rows: 432 empty cells of O are 1, 4 168 texts of O are numbers, no other cell; the rest as before. The two scripts with exchange rates were not run this time |
 | `Deal_Type.md` says what the program does | its tables and examples are read by tests | green |
-| Windows | 107 tests operate them (89 until 1.2.2); the real program with three files: 4 windows, 1 button on the taskbar, minimised and back whole, questions appear, exit code 0 | fine |
+| Windows | 114 tests operate them (107 in 1.3.0, 89 until 1.2.2); the real program with three files: 4 windows, 1 button on the taskbar, minimised and back whole, questions appear, exit code 0 | fine |
 | Update | two real programs, forward and back; from GitHub 1.0.0 → 1.1.0 and 1.1.0 → 1.1.1; since 1.2.0 for every release the code of the version before it: offered, downloaded, checksum, installed over a copy of the published program | identical to the published programs |
 | The public repository | names and numbers of all samples against its whole history, amounts against its files | §5 (5). 2026-12-02 also against the files of Client_1 and its manual import: after the fix of §8 what is left is chance – the tolerances of the program and an example of 1.0.0 – and the account pair `411-7021` of its defaults |
 
 **Not checked:**
 
-- **importing a written file into Делта Pro** – nobody has done it yet; of Client_1 neither, nor how Делта Pro takes VAT under deal type 1;
+- **importing a file of 1.4.0 into Делта Pro** – VIES as a number, `2;4` in O, the accounts for a currency; of Client_1 neither, nor how Делта Pro takes VAT under deal type 1;
 - dragging with a real mouse (what happens after the drop, and that every part of the windows takes drops, is tested);
 - the real layout of a screen at 125–200% (checked with simulated scaling);
 - more than three sales exports in the current layout (101 documents) and three foreign ones (44).
@@ -434,9 +465,9 @@ To check again after a change of the engine: `dotnet test`, then the scripts in 
 8. В28 – which accounts documents in another currency are on: in Делта Pro a currency account is in one currency only. В29 – several amounts in a currency.
 9. В30 – Client_1: deal type 1, as imported by hand, which keeps its sales out of the ledger, or 7; and its credit notes (ДФ3). Also: may E be the ЕИК without the country code where the manual import had `BG…`?
 
-**For the owner:** the import into Делта Pro, above all of a document in another currency; what else „Проверки“ should check.
+**For the owner:** a release of 1.4.0; whether „Сметки по валути“ should mark the rows in a currency other than euro (as built) or other than USD, as the request said; the import of a file of 1.4.0 into Делта Pro, above all of a document in another currency; what else „Проверки“ should check.
 
-**Offered, waiting for a word:** remembering the account of a partner for a currency – 4111 in GBP → 411/2 – because a currency account in Делта Pro is in one currency only (В28). Until then it is changed for the chosen documents.
+**Done in 1.4.0:** remembering the account of a partner for a currency – 4111 in GBP → 411/2 (offered since 1.2.0, В28), as „Сметки по валути“.
 
 **Found in new real files, not changed** (the rules are not clear, or it is no part of what was asked):
 
@@ -455,7 +486,8 @@ To check again after a change of the engine: `dotnet test`, then the scripts in 
 
 - **A release reaches every installed program.** Ask the owner before every tag; prepare everything first.
 - **Sample data:** nothing of it into tests, comments, documents or commit messages – numbers too. Nothing disappears from GitHub with a force-push.
-- A `TabControl` reports no page until it has a window; a hidden owner makes `Visible` false; Windows hides owned windows one level deep.
+- A `TabControl` reports no page until it has a window; a hidden owner makes `Visible` false; Windows hides owned windows one level deep. A grid on a page that is not shown took no selection in a test: show its page first.
+- **Column O is a number** since 1.4.0: a script reading the `.xls` gets `1.0`, not `'1'` (`private/checks` were changed for it); `2;4` stays text.
 - A control that is added to a shown window is not scaled – build all columns and controls at the start and show or hide them (see `AllChecksPage`).
 - `Directory.Build.props`, `Deal_Type.md` (its version line) and `CHANGELOG.md` carry the version; tests compare all three.
 - Settings may be read by an older version after going back: new values as text, never as new enum members.

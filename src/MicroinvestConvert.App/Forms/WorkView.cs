@@ -61,6 +61,7 @@ internal sealed partial class WorkView : AppView, ICheckHost
     private readonly FlatButton _allChecks = new("Проверки");
     private readonly FlatButton _vatCheck = new("ДДС");
     private readonly FlatButton _accounts = new("Сметки");
+    private readonly FlatButton _byCurrency = new(CurrencyAccountsForm.Caption);
     private readonly FlatButton _rates = new("Курсове");
     private readonly Label _exception = Make.Label("", Theme.WarningInk, Theme.Bold);
     private readonly ComboBox _filter = Make.Combo(200);
@@ -136,6 +137,9 @@ internal sealed partial class WorkView : AppView, ICheckHost
         _vatCheck.Visible = HasVat;
         _accounts.Use(_palette);
         _accounts.Click += (_, _) => ShowChecks(AccountsPage.PageTitle);
+        _byCurrency.Use(_palette);
+        _byCurrency.Click += (_, _) => ShowByCurrency();
+        _tips.SetToolTip(_byCurrency, "Сметка със суми в евро и във валута: за всяка валута може да е друга сметка в Делта Pro – 431 в USD → 432.");
         _rates.Use(_palette);
         _rates.Click += (_, _) => ShowRates();
         _tips.SetToolTip(_rates, "Валутни курсове: за кои дни ги има и изтегляне.");
@@ -145,7 +149,7 @@ internal sealed partial class WorkView : AppView, ICheckHost
         _filter.SelectedIndexChanged += (_, _) => RefreshDocuments();
         _search.TextChanged += (_, _) => RefreshDocuments();
 
-        var left = Make.Flow(_dateRule, _dates, Make.Gap(10), _allChecks, _vatCheck, _accounts, _rates, _exception);
+        var left = Make.Flow(_dateRule, _dates, Make.Gap(10), _allChecks, _vatCheck, _accounts, _byCurrency, _rates, _exception);
         var right = Make.Flow(_filter, _search);
 
         var bar = new TableLayoutPanel
@@ -358,11 +362,19 @@ internal sealed partial class WorkView : AppView, ICheckHost
         form.ShowDialog(FindForm());
     }
 
+    private void ShowByCurrency()
+    {
+        EndEdits();
+        using var form = new CurrencyAccountsForm(_app, Batch);
+        form.ShowDialog(FindForm());
+    }
+
     private void RefreshRates()
     {
         if (IsDisposed) return;
         int waiting = Batch.Documents.Count(d => d.Issues.Any(i => i.Code == IssueCode.MissingRate));
         _rates.Visible = Batch.Documents.Any(d => d.InForeignCurrency);
+        _byCurrency.Visible = CurrencyAccountsForm.HasAny(Batch);
         _rates.Text = waiting == 0 ? "Курсове" : _app.Rates.IsRunning ? "Курсове…" : $"Курсове ({waiting})";
         _rates.Font = waiting > 0 ? Theme.Bold : Theme.Base;
     }

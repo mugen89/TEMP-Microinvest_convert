@@ -28,6 +28,7 @@ internal sealed class SettingsForm : AppForm
     private readonly ComboBox _currencyAmounts = Make.Combo(330,
         "С валутата: евро (валута|курс|фиксинг)", "Само в евро");
     private readonly CheckBox _updates;
+    private readonly CheckBox _trimAccounts;
     private readonly Grid<Mapping> _mappings = new();
     private readonly List<Mapping> _mappingRows = [];
 
@@ -36,6 +37,10 @@ internal sealed class SettingsForm : AppForm
         /// <summary>Null = for everybody.</summary>
         public required ClientSettings? Client { get; init; }
         public required string Source { get; init; }
+
+        /// <summary>The currency of the amounts it is for; empty = for every currency.</summary>
+        public string ForCurrency { get; init; } = "";
+
         public required string Target { get; init; }
         public required string Currency { get; init; }
     }
@@ -52,6 +57,7 @@ internal sealed class SettingsForm : AppForm
 
         _cashRows = Make.Check("Документ, платен в брой, получава втори ред (РКО при покупка, ПКО при продажба)", general.CashRows);
         _updates = Make.Check("При стартиране проверявай за нова версия", app.Settings.CheckForUpdates);
+        _trimAccounts = Make.Check("Основната сметка от файла – само първите 3 цифри (3021 и 8 → 302/8)", general.TrimAccounts);
         _purchaseVat.Text = general.PurchaseVatAccount;
         _saleVat.Text = general.SaleVatAccount;
         _cashAccount.Text = general.DefaultCashAccount;
@@ -152,14 +158,15 @@ internal sealed class SettingsForm : AppForm
     private Control BuildAccounts()
     {
         var general = _app.Settings.General;
-        AddMappings(null, general.Accounts, general.AccountCurrencies);
-        foreach (var client in _app.Clients.All) AddMappings(client, client.Accounts, client.AccountCurrencies);
+        AddMappings(null, general.Accounts, general.AccountCurrencies, general.CurrencyAccounts);
+        foreach (var client in _app.Clients.All) AddMappings(client, client.Accounts, client.AccountCurrencies, client.CurrencyAccounts);
 
         _mappings.ReadOnly = true;
         _mappings.SetHeights(25, 28);
         _mappings.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
         _mappings.BorderStyle = BorderStyle.FixedSingle;
         _mappings.AddColumn(new() { Header = "Във файла", Width = 110, Get = m => m.Source });
+        _mappings.AddColumn(new() { Header = "За валута", Width = 84, Center = true, Get = m => m.ForCurrency, Tip = "Само за сумите в тази валута (от „Сметки по валути“); празно – за всяка" });
         _mappings.AddColumn(new() { Header = "В Делта Pro", Width = 110, Get = m => m.Target });
         _mappings.AddColumn(new() { Header = "Валута", Width = 80, Center = true, Get = m => m.Currency, Tip = "EUR – сумите по сметката са само в евро; друга – валутата, в която се води" });
         _mappings.AddColumn(new() { Header = "Важи за", Width = 200, Fill = true, Get = m => m.Client?.Name ?? "Всички фирми" });
@@ -173,19 +180,23 @@ internal sealed class SettingsForm : AppForm
             _mappings.SetRows(_mappingRows);
         };
 
-        var page = new TableLayoutPanel { ColumnCount = 1, RowCount = 3, Dock = DockStyle.Fill, AutoSize = false };
+        _trimAccounts.Margin = new Padding(3, 0, 3, 6);
+        var page = new TableLayoutPanel { ColumnCount = 1, RowCount = 4, Dock = DockStyle.Fill, AutoSize = false };
         page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         page.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        page.Controls.Add(Make.Text("Сметките се записват, както са във файла. Тук са запомнените съответствия за тези, " +
-                                    "които в Делта Pro са с друг номер (добавят се от „Проверки → Сметки“ в отворен файл).", Theme.Muted, 620), 0, 0);
-        page.Controls.Add(_mappings, 0, 1);
-        page.Controls.Add(remove, 0, 2);
+        page.Controls.Add(Make.Text("Сметките се записват, както са във файла – или само с първите 3 цифри на основната сметка, за всички фирми " +
+                                    "(фирма може да има своя настройка в „Фирми“). Под нея са запомнените съответствия за сметките, които в Делта Pro " +
+                                    "са с друг номер (добавят се от „Проверки → Сметки“ и „Сметки по валути“ в отворен файл).", Theme.Muted, 620), 0, 0);
+        page.Controls.Add(_trimAccounts, 0, 1);
+        page.Controls.Add(_mappings, 0, 2);
+        page.Controls.Add(remove, 0, 3);
         return page;
     }
 
-    private void AddMappings(ClientSettings? client, Dictionary<string, string> accounts, Dictionary<string, string> currencies)
+    private void AddMappings(ClientSettings? client, Dictionary<string, string> accounts, Dictionary<string, string> currencies, List<CurrencyAccount> byCurrency)
     {
         foreach (string source in accounts.Keys.Union(currencies.Keys, StringComparer.OrdinalIgnoreCase))
             _mappingRows.Add(new Mapping
@@ -193,6 +204,9 @@ internal sealed class SettingsForm : AppForm
                 Client = client, Source = source,
                 Target = accounts.GetValueOrDefault(source, ""), Currency = currencies.GetValueOrDefault(source, ""),
             });
+
+        foreach (var entry in byCurrency)
+            _mappingRows.Add(new Mapping { Client = client, Source = entry.Account, ForCurrency = entry.Currency, Target = entry.Target, Currency = "" });
     }
 
     private void Accept()
@@ -223,6 +237,7 @@ internal sealed class SettingsForm : AppForm
         general.DealTypeFormat = (DealTypeFormat)_dealFormat.SelectedIndex;
         general.VatLines = (VatLines)_vatLines.SelectedIndex;
         general.CurrencyAmounts = (CurrencyAmounts)_currencyAmounts.SelectedIndex;
+        general.TrimAccounts = _trimAccounts.Checked;
         _app.Settings.CheckForUpdates = _updates.Checked;
 
         var changed = KeepMappings();
@@ -247,12 +262,14 @@ internal sealed class SettingsForm : AppForm
     // What is left in the table is what stays. Returns the clients it changed something for.
     private HashSet<ClientSettings> KeepMappings()
     {
-        Keep(null, _app.Settings.General.Accounts, _app.Settings.General.AccountCurrencies);
-        return _app.Clients.All.Where(c => Keep(c, c.Accounts, c.AccountCurrencies)).ToHashSet();
+        var general = _app.Settings.General;
+        Keep(null, general.Accounts, general.AccountCurrencies, general.CurrencyAccounts);
+        return _app.Clients.All.Where(c => Keep(c, c.Accounts, c.AccountCurrencies, c.CurrencyAccounts)).ToHashSet();
 
-        bool Keep(ClientSettings? client, Dictionary<string, string> accounts, Dictionary<string, string> currencies)
+        bool Keep(ClientSettings? client, Dictionary<string, string> accounts, Dictionary<string, string> currencies, List<CurrencyAccount> byCurrency)
         {
-            var left = _mappingRows.Where(r => r.Client == client).Select(r => r.Source).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var own = _mappingRows.Where(r => r.Client == client).ToList();
+            var left = own.Where(r => r.ForCurrency.Length == 0).Select(r => r.Source).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var gone = accounts.Keys.Union(currencies.Keys, StringComparer.OrdinalIgnoreCase).Where(k => !left.Contains(k)).ToList();
             foreach (string key in gone)
             {
@@ -260,7 +277,12 @@ internal sealed class SettingsForm : AppForm
                 currencies.Remove(key);
             }
 
-            return gone.Count > 0;
+            var goneByCurrency = byCurrency
+                .Where(e => !own.Exists(r => r.ForCurrency == e.Currency && string.Equals(r.Source, e.Account, StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+            foreach (var entry in goneByCurrency) byCurrency.Remove(entry);
+
+            return gone.Count > 0 || goneByCurrency.Count > 0;
         }
     }
 }

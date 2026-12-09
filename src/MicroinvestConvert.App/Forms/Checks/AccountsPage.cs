@@ -21,8 +21,8 @@ internal sealed class AccountsPage : CheckPage
         public required string Role { get; init; }
         public required int Documents { get; init; }
 
-        /// <summary>Without any mapping.</summary>
-        public required string Automatic { get; init; }
+        /// <summary>Without any mapping: as in the file, or cut to three digits.</summary>
+        public required string Automatic { get; set; }
         public required string Original { get; init; }
         public string Target { get; set; } = "";
 
@@ -36,8 +36,18 @@ internal sealed class AccountsPage : CheckPage
 
     private readonly Grid<Row> _grid = new();
     private readonly RadioButton _onlyClient, _everybody;
-    private readonly FlatButton _save, _undo;
+    private readonly CheckBox _trim = Make.Check("Основната сметка – само първите 3 цифри (3021 и 8 → 302/8)");
+    private readonly FlatButton _save, _undo, _byCurrency;
     private List<Row> _rows = [];
+
+    /// <summary>A client format has its accounts in its own settings, as they are in Делта Pro: nothing is cut.</summary>
+    private readonly bool _canTrim;
+
+    /// <summary>What is in force now: the main accounts are cut to three digits.</summary>
+    private bool _trimInForce;
+
+    /// <summary>The box is set by the program: the rows already are what it shows.</summary>
+    private bool _settingTrim;
 
     public override string Title => PageTitle;
 
@@ -98,18 +108,32 @@ internal sealed class AccountsPage : CheckPage
 
         _save = MakeButton("Запомни", Accept, "Важи веднага и за следващите файлове.", ButtonLook.Primary);
         _undo = MakeButton("Отказ", () => Reload(keepTyped: false), "Въведеното тук се отхвърля.", ButtonLook.Quiet);
+        _byCurrency = MakeButton(CurrencyAccountsForm.Caption + "…", ShowByCurrency,
+            "Сметка със суми в евро и във валута: за всяка валута може да е друга сметка в Делта Pro – 431 в USD → 432.");
+
+        _canTrim = Host.Options.Format == null;
+        _trim.Visible = _canTrim;
+        _trim.Margin = new Padding(11, 2, 3, 4);
+        _trim.CheckedChanged += (_, _) =>
+        {
+            if (!_settingTrim) Trim(_trim.Checked);
+        };
+        new ToolTip { AutoPopDelay = 15000 }.SetToolTip(_trim,
+            "Сметката от файла се съкращава до синтетичната: 3021 и подсметка 8 стават 302/8, 4111 става 411. " +
+            "Сметка, написана в „В Делта Pro“, остава, както е написана.");
 
         var bar = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Padding = new Padding(8, 4, 5, 4) };
         bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         bar.Controls.Add(Make.Flow(_onlyClient, _everybody), 0, 0);
-        bar.Controls.Add(Make.Flow(_undo, _save), 1, 0);
+        bar.Controls.Add(Make.Flow(_byCurrency, Make.Gap(12), _undo, _save), 1, 0);
 
-        Controls.Add(Rows(1,
-            Note("Сметката се записва, както е във файла: основната сметка, после „/“ и подсметката – 4111 и 1 стават 4111/1, 411/1 и 1 стават 411/1/1. " +
-                 "Когато в Делта Pro номерът е друг, напишете го в „В Делта Pro“; запомня се и важи и за следващите файлове. " +
-                 "„Валута“ е само за изключения: EUR – сумите по сметката са само в евро; друга – сметката се води в нея."),
-            _grid, bar));
+        Controls.Add(Rows(2,
+            Note("Сметката се записва, както е във файла: основната сметка, после „/“ и подсметката – 4111 и 1 стават 4111/1, 411/1 и 1 стават 411/1/1; " +
+                 "с „само първите 3 цифри“ – 411/1. Когато в Делта Pro номерът е друг, напишете го в „В Делта Pro“; запомня се и важи и за следващите файлове. " +
+                 "„Валута“ е само за изключения: EUR – сумите по сметката са само в евро; друга – сметката се води в нея. " +
+                 "Сметка с друг номер за суми във валута – в „" + CurrencyAccountsForm.Caption + "“."),
+            _trim, _grid, bar));
         EndLayout();
     }
 
@@ -118,21 +142,65 @@ internal sealed class AccountsPage : CheckPage
     private void Reload(bool keepTyped)
     {
         var typed = keepTyped ? _rows.Where(r => r.Changed).ToDictionary(r => (r.Key, r.Role), r => (r.Target, r.Currency)) : [];
-        _rows = CollectRows();
+        bool? typedTrim = keepTyped && TrimChanged ? _trim.Checked : null;
+
+        _trimInForce = _canTrim && Host.Options.TrimAccounts;
+        _rows = CollectRows();   // „automatic" as it is in force
+        ShowTrim(_trimInForce);
         foreach (var row in _rows)
             if (typed.TryGetValue((row.Key, row.Role), out var own)) (row.Target, row.Currency) = own;
+        if (typedTrim is { } trim && trim != _trimInForce)
+        {
+            ShowTrim(trim);
+            Trim(trim);
+        }
 
+        _byCurrency.Visible = CurrencyAccountsForm.HasAny(Batch);
         _grid.SetRows(_rows);
         RefreshButtons();
     }
 
-    private void RefreshButtons() => _save.Enabled = _undo.Enabled = _rows.Any(r => r.Changed);
+    private void ShowTrim(bool trim)
+    {
+        _settingTrim = true;
+        _trim.Checked = trim;
+        _settingTrim = false;
+    }
+
+    /// <summary>
+    /// What cutting the accounts would make of them, before it is kept: a row that is „automatic" follows,
+    /// one with an account of its own keeps it.
+    /// </summary>
+    private void Trim(bool trim)
+    {
+        var automatic = new ConverterOptions(new ConverterSettings { TrimAccounts = trim });
+        foreach (var row in _rows)
+        {
+            bool follows = row.Target == row.Automatic;
+            row.Automatic = AccountCodes.Format(row.Account, row.Analytic, automatic);
+            if (follows) row.Target = row.Automatic;
+        }
+
+        _grid.Invalidate();
+        RefreshButtons();
+    }
+
+    private bool TrimChanged => _canTrim && _trim.Checked != _trimInForce;
+
+    private void RefreshButtons() => _save.Enabled = _undo.Enabled = TrimChanged || _rows.Any(r => r.Changed);
+
+    private void ShowByCurrency()
+    {
+        _grid.EndEdit();
+        using var form = new CurrencyAccountsForm(Host.App, Batch);
+        form.ShowDialog(FindForm());
+    }
 
     private List<Row> CollectRows()
     {
         bool purchase = Batch.Kind.IsPurchaseSide();
         var options = Host.Options;
-        var automatic = ConverterOptions.Default;
+        var automatic = new ConverterOptions(new ConverterSettings { TrimAccounts = options.TrimAccounts });
 
         Row New(string account, string analytic, string name, string role, int documents)
         {
@@ -170,22 +238,35 @@ internal sealed class AccountsPage : CheckPage
             ? Host.App.Clients.FindOrNew(Batch.ClientEik, Batch.ClientName)
             : Host.App.Clients.Find(Batch.ClientEik, Batch.ClientName);   // what it has wins over the common
 
-        foreach (var row in _rows.Where(r => r.Changed).ToList())
+        // First the cutting, so that a row that only follows it is not kept as an account of its own.
+        bool trimChanged = TrimChanged;
+        if (trimChanged)
+        {
+            if (client != null) client.TrimAccounts = null;
+            if (!_onlyClient.Checked) general.TrimAccounts = _trim.Checked;
+            else if (general.TrimAccounts != _trim.Checked) client!.TrimAccounts = _trim.Checked;
+        }
+
+        // A row keeps what it shows: also one that was not touched while the cutting changed under it.
+        foreach (var row in _rows.Where(r => r.Changed || trimChanged).ToList())
         {
             // Without anything of its own, then with what still differs: „automatic" for a client may
             // be something else than a common mapping.
-            client?.Accounts.Remove(row.Key);
-            client?.AccountCurrencies.Remove(row.Key);
-            if (!_onlyClient.Checked)
+            if (row.Changed)
             {
-                general.Accounts.Remove(row.Key);
-                general.AccountCurrencies.Remove(row.Key);
+                client?.Accounts.Remove(row.Key);
+                client?.AccountCurrencies.Remove(row.Key);
+                if (!_onlyClient.Checked)
+                {
+                    general.Accounts.Remove(row.Key);
+                    general.AccountCurrencies.Remove(row.Key);
+                }
             }
 
-            var options = new ConverterOptions(general, client);
+            var options = new ConverterOptions(general, client, Host.Options.Format);
             if (AccountCodes.Format(row.Account, row.Analytic, options) != row.Target)
                 (_onlyClient.Checked ? client!.Accounts : general.Accounts)[row.Key] = row.Target;
-            if (row.Currency.Length > 0 && options.AccountCurrency(row.Account, row.Analytic) != row.Currency)
+            if (row.Changed && row.Currency.Length > 0 && options.AccountCurrency(row.Account, row.Analytic) != row.Currency)
                 (_onlyClient.Checked ? client!.AccountCurrencies : general.AccountCurrencies)[row.Key] = row.Currency;
         }
 

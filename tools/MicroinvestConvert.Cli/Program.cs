@@ -1,5 +1,6 @@
 // miconvert <source> [<source> …] [--out file.xls] [--rows] [--issues] [--skipped] [--no-diary 1|3|skip] [--vat total|account]
 //                    [--rates file.db] [--rate-date dd.MM.yyyy] [--euro-only] [--currency-account 401/2=USD] [--deal 1..18|0]
+//                    [--trim] [--account-for 401:USD=402]
 //
 // Converts an AI Accounting export the way the program does it with its default settings. The files
 // of a client format (Core/Formats) are read with the defaults of the format – several of them into
@@ -9,7 +10,8 @@
 // --no-diary and --vat are the two settings of „Настройки → Файл" that change them most.
 // --rates takes the exchange rates of a database of the program; --rate-date uses another day
 // for every document in another currency; --euro-only writes them without their currency, except on
-// the account of --currency-account.
+// the account of --currency-account. --trim cuts the main accounts of the file to three digits
+// (3021 and 8 → 302/8); --account-for sends the amounts of an account in one currency to another.
 //
 // miconvert rates <file.db> <from dd.MM.yyyy> [to]   downloads the exchange rates into a database
 // miconvert rates <file.db>                          says which days it has
@@ -31,7 +33,8 @@ Console.OutputEncoding = new UTF8Encoding(false);
 if (args.Length == 0)
 {
     Console.Error.WriteLine("miconvert <source> [<source> …] [--out file.xls] [--rows] [--issues] [--skipped] [--no-diary 1|3|skip] [--vat total|account] " +
-                            "[--rates file.db] [--rate-date dd.MM.yyyy] [--euro-only] [--currency-account 401/2=USD] [--deal 1..18|0]");
+                            "[--rates file.db] [--rate-date dd.MM.yyyy] [--euro-only] [--currency-account 401/2=USD] [--deal 1..18|0] " +
+                            "[--trim] [--account-for 401:USD=402]");
     Console.Error.WriteLine("miconvert rates <file.db> [<from dd.MM.yyyy> [<to>]]");
     return 2;
 }
@@ -51,6 +54,9 @@ if (Value("--vat") is { } vat)
 if (args.Contains("--euro-only")) settings.CurrencyAmounts = CurrencyAmounts.EuroOnly;
 if (Value("--currency-account") is { } account && account.Split('=') is [var number, var code])
     settings.AccountCurrencies[number] = code;
+if (args.Contains("--trim")) settings.TrimAccounts = true;
+if (Value("--account-for") is { } chosen && chosen.Split('=') is [var inCurrency, var target] && inCurrency.Split(':') is [var file, var currency])
+    settings.CurrencyAccounts.Set(file, currency, target);
 
 try
 {

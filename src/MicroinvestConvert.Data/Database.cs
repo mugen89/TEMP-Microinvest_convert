@@ -82,6 +82,21 @@ public sealed class Database
             PRIMARY KEY (ClientId, Account)
         ) WITHOUT ROWID;
         """,
+
+        // 1.4.0
+        """
+        -- The main accounts of the client's files cut to three digits: 1 yes, 0 no, NULL = as for everybody.
+        ALTER TABLE Clients ADD COLUMN TrimAccounts INTEGER;
+
+        -- An account of the file that goes elsewhere for the amounts in one currency: 431 in USD → 432.
+        CREATE TABLE ClientCurrencyAccounts (
+            ClientId INTEGER NOT NULL REFERENCES Clients (Id) ON DELETE CASCADE,
+            Account  TEXT NOT NULL,                       -- in the file
+            Currency TEXT NOT NULL,                       -- of the amounts
+            Target   TEXT NOT NULL,                       -- in Делта Pro
+            PRIMARY KEY (ClientId, Account, Currency)
+        ) WITHOUT ROWID;
+        """,
     ];
 
     private readonly string _connection;

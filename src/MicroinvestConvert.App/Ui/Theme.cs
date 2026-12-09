@@ -46,6 +46,10 @@ internal static class Theme
     public static readonly Color EditedInk = Color.FromArgb(0, 84, 166);
     public static readonly Color Excluded = Color.FromArgb(150, 158, 168);
 
+    /// <summary>A row in a currency other than the euro: unlike every other colour of the program.</summary>
+    public static readonly Color CurrencyBack = Color.FromArgb(242, 236, 252);
+    public static readonly Color CurrencyInk = Color.FromArgb(94, 53, 177);
+
     public static readonly Font Base = new("Segoe UI", 9.5f);
     public static readonly Font Bold = new("Segoe UI", 9.5f, FontStyle.Bold);
     public static readonly Font Small = new("Segoe UI", 8.75f);

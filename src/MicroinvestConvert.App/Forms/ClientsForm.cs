@@ -13,7 +13,14 @@ namespace MicroinvestConvert.App.Forms;
 /// </summary>
 internal sealed class ClientsForm : AppForm
 {
-    private sealed record Account(string Source, string Target, string Currency);
+    /// <param name="Source">As in the file.</param>
+    /// <param name="ForCurrency">Only for the amounts in this currency; empty = in any.</param>
+    /// <param name="Target">In Делта Pro; empty = the same.</param>
+    /// <param name="Currency">The currency the account is kept in.</param>
+    private sealed record Account(string Source, string ForCurrency, string Target, string Currency);
+
+    // The main accounts of the client's files: as for everybody, cut to three digits, or whole.
+    private const string Trimmed = "3 цифри", Whole = "цялата";
 
     private readonly AppState _app;
     private readonly IReadOnlyList<OperationBatch> _open;
@@ -25,6 +32,7 @@ internal sealed class ClientsForm : AppForm
     private readonly Label _accountsTitle = Make.Label("", font: Theme.Bold);
     private readonly Grid<Account> _accounts = new();
     private readonly TextBox _source = Make.TextBox(96, "във файла");
+    private readonly TextBox _forCurrency = Make.TextBox(80, "за валута");
     private readonly TextBox _target = Make.TextBox(110, "в Делта Pro");
     private readonly TextBox _currency = Make.TextBox(70, "валута");
     private readonly FlatButton _addAccount = new("Добави сметка");
@@ -41,7 +49,7 @@ internal sealed class ClientsForm : AppForm
         _open = open;
 
         Text = "Фирми";
-        AsDialog(1080, 620, 860, 460);
+        AsDialog(1200, 620, 900, 460);
 
         BuildClients();
         BuildAccounts();
@@ -110,6 +118,19 @@ internal sealed class ClientsForm : AppForm
         Column("✎ ДДС покупки", 142, c => c.PurchaseVatAccount, (c, v) => SetAccount(v, a => c.PurchaseVatAccount = a), "Сметка за ДДС при покупки; празно – като за всички");
         Column("✎ ДДС продажби", 150, c => c.SaleVatAccount, (c, v) => SetAccount(v, a => c.SaleVatAccount = a), "Сметка за ДДС при продажби; празно – като за всички");
         Column("✎ Каса", 84, c => c.CashAccount, (c, v) => SetAccount(v, a => c.CashAccount = a), "За плащане в брой, когато във файла няма каса; празно – като за всички");
+        _clients.AddColumn(new()
+        {
+            Header = "✎ Осн. сметка", Width = 116, Center = true,
+            Get = c => c.TrimAccounts switch { true => Trimmed, false => Whole, null => "" },
+            Items = ["", Trimmed, Whole],
+            ItemLabel = v => v switch { Trimmed => "3 цифри: 3021 и 8 → 302/8", Whole => "цялата: 3021 и 8 → 3021/8", _ => "като за всички" },
+            Tip = "Основната сметка от файла: „3 цифри“ – само първите три (3021 и 8 → 302/8); „цялата“ – както е във файла; празно – като за всички.",
+            Set = (client, text) =>
+            {
+                client.TrimAccounts = text switch { Trimmed => true, Whole => false, _ => null };
+                return Keep(client);
+            },
+        });
         Column("✎ Бележка", 140, c => c.Note, (c, v) => { c.Note = v; return null; });
         _clients.CurrentCellChanged += (_, _) => RefreshAccounts();
         _clients.Edited += _ => RefreshAccounts();
@@ -130,6 +151,7 @@ internal sealed class ClientsForm : AppForm
         _accounts.SetHeights(25, 28);
         _accounts.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
         _accounts.AddColumn(new() { Header = "Сметка във файла", Width = 150, Get = a => a.Source });
+        _accounts.AddColumn(new() { Header = "За валута", Width = 96, Center = true, Get = a => a.ForCurrency, Tip = "Само за сумите в тази валута; празно – за всяка" });
         _accounts.AddColumn(new() { Header = "В Делта Pro", Width = 150, Get = a => a.Target.Length > 0 ? a.Target : "същата" });
         _accounts.AddColumn(new() { Header = "Валута", Width = 160, Fill = true, Get = a => a.Currency, Tip = "EUR – сумите по сметката са само в евро; друга – валутата, в която се води" });
         _accounts.SortRequested += RefreshAccounts;
@@ -140,7 +162,7 @@ internal sealed class ClientsForm : AppForm
         _addAccount.Click += (_, _) => AddAccount();
         _removeAccount.Click += (_, _) => RemoveAccounts();
         _accountsTitle.Margin = new Padding(6, 8, 12, 3);
-        var strip = Make.Flow(_accountsTitle, _source, _target, _currency, _addAccount, Make.Gap(8), _removeAccount);
+        var strip = Make.Flow(_accountsTitle, _source, _forCurrency, _target, _currency, _addAccount, Make.Gap(8), _removeAccount);
         strip.Margin = new Padding(3, 4, 3, 3);
         return strip;
     }
@@ -237,11 +259,12 @@ internal sealed class ClientsForm : AppForm
     {
         var client = _clients.Current;
         _accountsTitle.Text = client != null ? $"Сметки на „{client.Name}“:" : "Няма избрана фирма";
-        foreach (var control in new Control[] { _source, _target, _currency, _addAccount, _removeAccount, _delete }) control.Enabled = client != null;
+        foreach (var control in new Control[] { _source, _forCurrency, _target, _currency, _addAccount, _removeAccount, _delete }) control.Enabled = client != null;
 
         _accounts.SetRows(client == null ? [] : client.Accounts.Keys.Union(client.AccountCurrencies.Keys, StringComparer.OrdinalIgnoreCase)
-            .Order(StringComparer.Ordinal)
-            .Select(source => new Account(source, client.Accounts.GetValueOrDefault(source, ""), client.AccountCurrencies.GetValueOrDefault(source, ""))));
+            .Select(source => new Account(source, "", client.Accounts.GetValueOrDefault(source, ""), client.AccountCurrencies.GetValueOrDefault(source, "")))
+            .Concat(client.CurrencyAccounts.Select(e => new Account(e.Account, e.Currency, e.Target, "")))
+            .OrderBy(a => a.Source, StringComparer.Ordinal).ThenBy(a => a.ForCurrency, StringComparer.Ordinal));
     }
 
     private void AddAccount()
@@ -249,7 +272,7 @@ internal sealed class ClientsForm : AppForm
         if (_clients.Current is not { } client) return;
 
         string source = AccountText.Normalise(_source.Text), target = AccountText.Normalise(_target.Text);
-        string currency = Currencies.Normalise(_currency.Text);
+        string currency = Currencies.Normalise(_currency.Text), forCurrency = Currencies.Normalise(_forCurrency.Text);
         if (source.Length == 0)
         {
             _source.Focus();
@@ -258,6 +281,9 @@ internal sealed class ClientsForm : AppForm
 
         string? problem = target.Length > 0 && AccountCodes.Problem(target) is { } wrong ? $"„{target}“ – {wrong}."
             : currency.Length > 0 && !Currencies.IsCode(currency) ? $"„{currency}“ не е код на валута, например USD."
+            : forCurrency.Length > 0 && !Currencies.IsCode(forCurrency) ? $"„{forCurrency}“ не е код на валута, например USD."
+            : forCurrency.Length > 0 && target.Length == 0 ? $"Въведете сметката в Делта Pro за сумите в {forCurrency}."
+            : forCurrency.Length > 0 && currency.Length > 0 ? "Сметката за валута се води в нея: оставете „валута“ празна."
             : target.Length == 0 && currency.Length == 0 ? "Въведете сметката в Делта Pro или валутата ѝ."
             : null;
         if (problem != null)
@@ -266,11 +292,16 @@ internal sealed class ClientsForm : AppForm
             return;
         }
 
-        if (target.Length > 0) client.Accounts[source] = target;
-        if (currency.Length > 0) client.AccountCurrencies[source] = currency;
+        if (forCurrency.Length > 0) client.CurrencyAccounts.Set(source, forCurrency, target);
+        else
+        {
+            if (target.Length > 0) client.Accounts[source] = target;
+            if (currency.Length > 0) client.AccountCurrencies[source] = currency;
+        }
+
         if (Keep(client) is { } failure) Dialogs.Warning(this, "Сметката не е запазена", failure);
 
-        foreach (var box in new[] { _source, _target, _currency }) box.Clear();
+        foreach (var box in new[] { _source, _forCurrency, _target, _currency }) box.Clear();
         _source.Focus();
         RefreshAccounts();
     }
@@ -280,6 +311,12 @@ internal sealed class ClientsForm : AppForm
         if (_clients.Current is not { } client || _accounts.SelectedItems() is not { Count: > 0 } chosen) return;
         foreach (var account in chosen)
         {
+            if (account.ForCurrency.Length > 0)
+            {
+                client.CurrencyAccounts.Remove(account.Source, account.ForCurrency);
+                continue;
+            }
+
             client.Accounts.Remove(account.Source);
             client.AccountCurrencies.Remove(account.Source);
         }

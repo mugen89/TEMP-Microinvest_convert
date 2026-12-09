@@ -145,6 +145,17 @@ public sealed class OperationDocument
     /// <summary>The currency of every row; empty when they are in euro, or not all in the same one.</summary>
     public string OnlyCurrency => Lines.Select(CurrencyOf).Distinct().ToList() is [var one] && one != Currencies.Euro ? one : "";
 
+    /// <summary>
+    /// The currency of the whole document – the accounts of the partner and of the payment are in it:
+    /// the one of every row, the euro included; empty when the rows are in several.
+    /// </summary>
+    public string DocumentCurrency => Lines.Select(CurrencyOf).Distinct().ToList() switch
+    {
+        [var one] => one,
+        [] => Currency.Length > 0 ? Currency : Currencies.Euro,
+        _ => "",
+    };
+
     /// <summary>Some amount has to become euro.</summary>
     public bool InForeignCurrency => Lines.Exists(l => CurrencyOf(l) != Currencies.Euro);
 

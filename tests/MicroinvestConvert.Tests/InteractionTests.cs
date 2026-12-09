@@ -7,6 +7,7 @@ using MicroinvestConvert.App.Forms.Checks;
 using MicroinvestConvert.App.Ui;
 using MicroinvestConvert.Core.Model;
 using MicroinvestConvert.Core.Rules;
+using MicroinvestConvert.Core.Settings;
 using static MicroinvestConvert.Tests.TestSheet;
 
 namespace MicroinvestConvert.Tests;
@@ -243,6 +244,126 @@ public sealed class InteractionTests : IDisposable
         Assert.StartsWith("601/5", batch.Documents[0].Accounts());
     });
 
+    private static OperationBatch LongAccounts() => new TestSheet(Layout.Purchases)
+        .Purchase(1d, "0000000001", 100, 20, ("K", "3021"), ("M", "8"), ("AI", "4011"))
+        .Purchase(2d, "0000000002", 50, 10, ("K", "6021"), ("M", "1"), ("AI", "4011"))
+        .Read();
+
+    [Fact]
+    public void The_accounts_page_cuts_the_main_accounts_to_three_digits_and_back() => OnScreen(LongAccounts(), (view, batch) =>
+    {
+        var page = OpenPage<AccountsPage>(view, "Сметки");
+        var grid = (DataGridView)Field<Control>(page, "_grid");
+        var trim = Field<CheckBox>(page, "_trim");
+        Assert.False(trim.Checked);
+
+        trim.Checked = true;   // shown before it is kept
+        Pump();
+        Assert.Equal(("302/8", "602/1", "401"), ((string)grid[4, RowOf(grid, 0, "3021/8")].Value!, (string)grid[4, RowOf(grid, 0, "6021/1")].Value!,
+            (string)grid[4, RowOf(grid, 0, "4011")].Value!));
+        Assert.Equal("3021/8;453/1", batch.Documents[0].Accounts());
+        Type(grid, 4, RowOf(grid, 0, "6021/1"), "6021/1");   // this one stays whole
+        Click(page, "Запомни");
+
+        Assert.Equal(("302/8;453/1", "401", "6021/1;453/1"), (batch.Documents[0].Accounts(), batch.Documents[0].CounterAccountOut, batch.Documents[1].Accounts()));
+        var saved = new AppState(_settings);
+        Assert.Equal((true, false), (saved.Clients.Find(batch.ClientEik, "")!.TrimAccounts, saved.Settings.General.TrimAccounts));
+        Assert.True(trim.Checked);
+        Assert.False(ButtonOf(page, "Запомни").Enabled);
+
+        trim.Checked = false;
+        Pump();
+        Click(page, "Запомни");
+        Assert.Equal(("3021/8;453/1", "4011"), (batch.Documents[0].Accounts(), batch.Documents[0].CounterAccountOut));
+        Assert.Null(new AppState(_settings).Clients.Find(batch.ClientEik, "")!.TrimAccounts);   // as for everybody
+    });
+
+    [Fact]
+    public void The_cut_can_be_kept_for_everybody() => OnScreen(LongAccounts(), (view, batch) =>
+    {
+        var page = OpenPage<AccountsPage>(view, "Сметки");
+        Field<RadioButton>(page, "_everybody").Checked = true;
+        Field<CheckBox>(page, "_trim").Checked = true;
+        Pump();
+        Click(page, "Запомни");
+        Assert.True(new AppState(_settings).Settings.General.TrimAccounts);
+        Assert.Equal("302/8;453/1", batch.Documents[0].Accounts());
+        Assert.Null(new AppState(_settings).Clients.Find(batch.ClientEik, ""));   // nothing of its own
+    });
+
+    [Fact]
+    public void An_account_in_a_currency_gets_an_account_of_its_own_like_in_Excel() => OnScreen(Purchases(), (view, batch) =>
+    {
+        WhenOpen<CurrencyAccountsForm>(view, form =>
+        {
+            var grid = Field<DataGridView>(form, "_grid");
+            int target = ColumnOf(grid, "✎ В Делта Pro");
+            Assert.Equal(["401 EUR", "401 USD", "601/5 EUR", "601/5 USD"], Enumerable.Range(0, grid.RowCount).Select(r => $"{grid[0, r].Value} {grid[1, r].Value}"));
+            Assert.Equal(("401", "401"), ((string)grid[target, 1].Value!, (string)grid[ColumnOf(grid, "Обща сметка"), 1].Value!));
+            Assert.Equal((Theme.CurrencyBack, Theme.CurrencyInk), (Styled(form, 1, 0).BackColor, Styled(form, 1, 1).ForeColor));
+            Assert.NotEqual(Theme.CurrencyBack, Styled(form, 0, 0).BackColor);   // in euro
+            Assert.False(ButtonOf(form, "Запомни").Enabled);
+
+            grid.CurrentCell = grid[target, 1];
+            Paste(grid, "402");
+            Assert.Equal("402", grid[target, 1].Value);
+            SendKeys(grid, Keys.Control | Keys.Z);
+            Assert.Equal("401", grid[target, 1].Value);
+            Assert.False(ButtonOf(form, "Запомни").Enabled);
+
+            grid.CurrentCell = grid[target, 1];
+            Paste(grid, "402");
+            Click(form, "Запомни");
+        });
+        Click(view, CurrencyAccountsForm.Caption);
+
+        Assert.Equal(("401", "401", "402"), (batch.Documents[0].CounterAccountOut, batch.Documents[1].CounterAccountOut, batch.Documents[2].CounterAccountOut));
+        var saved = new AppState(_settings);
+        var entry = Assert.Single(saved.Clients.Find(batch.ClientEik, "")!.CurrencyAccounts);
+        Assert.Equal(("401", "USD", "402"), (entry.Account, entry.Currency, entry.Target));
+        Assert.Empty(saved.Settings.General.CurrencyAccounts);
+
+        // Deleted, it is the common account again.
+        WhenOpen<CurrencyAccountsForm>(view, form =>
+        {
+            var grid = Field<DataGridView>(form, "_grid");
+            int target = ColumnOf(grid, "✎ В Делта Pro");
+            Assert.Equal("402", grid[target, 1].Value);
+            grid.CurrentCell = grid[target, 1];
+            SendKeys(grid, Keys.Delete);
+            Assert.Equal("401", grid[target, 1].Value);
+            Click(form, "Запомни");
+        });
+        Click(view, CurrencyAccountsForm.Caption);
+        Assert.Equal("401", batch.Documents[2].CounterAccountOut);
+        Assert.Empty(new AppState(_settings).Clients.Find(batch.ClientEik, "")!.CurrencyAccounts);
+    });
+
+    [Fact]
+    public void Accounts_by_currency_open_from_the_accounts_page_and_a_wrong_one_is_refused() => OnScreen(Purchases(), (view, batch) =>
+    {
+        var page = OpenPage<AccountsPage>(view, "Сметки");
+        var messages = new List<string>();
+        Dialogs.Instead = (heading, text) => messages.Add(heading + "\n" + text);
+        try
+        {
+            WhenOpen<CurrencyAccountsForm>(page, form =>
+            {
+                var grid = Field<DataGridView>(form, "_grid");
+                grid.CurrentCell = grid[ColumnOf(grid, "✎ В Делта Pro"), 3];
+                Paste(grid, "601 7");
+                Click(form, "Отказ");
+            });
+            Click(page, CurrencyAccountsForm.Caption + "…");
+            Assert.Contains("знакът", Assert.Single(messages));
+            Assert.Null(new AppState(_settings).Clients.Find(batch.ClientEik, ""));
+        }
+        finally
+        {
+            Dialogs.Instead = null;
+        }
+    });
+
     [Fact]
     public void What_is_typed_on_the_accounts_page_survives_a_refresh_and_can_be_dropped() => OnScreen(Purchases(), (view, batch) =>
     {
@@ -466,6 +587,53 @@ public sealed class InteractionTests : IDisposable
         Assert.Equal(before, File.ReadAllText(_settings));
         client = Assert.Single(new AppState(_settings).Clients.All);
         Assert.Equal(("601/9", "USD"), (client.Accounts["601/5"], client.AccountCurrencies["4011"]));
+    });
+
+    [Fact]
+    public void The_settings_window_cuts_for_everybody_and_lists_the_accounts_for_a_currency() => OnThread(() =>
+    {
+        var app = NewApp();
+        app.Settings.General.CurrencyAccounts.Set("431", "USD", "432");
+        var client = new Core.Settings.ClientSettings { Name = "Тестова Фирма ЕООД", Eik = "987654326", TrimAccounts = false };
+        client.CurrencyAccounts.Set("401", "USD", "402");
+        app.Save(client);
+        app.Save();
+        string before = File.ReadAllText(_settings);
+
+        using (var form = new SettingsForm(app, Purchases()))
+        {
+            Show(form);
+            Click(form, "Запази");   // nothing changed, nothing is lost
+        }
+
+        Assert.Equal(before, File.ReadAllText(_settings));
+        Assert.Equal(("402", (bool?)false), (Assert.Single(new AppState(_settings).Clients.All).CurrencyAccounts.Find("401", "USD"), new AppState(_settings).Clients.All[0].TrimAccounts));
+
+        app = NewApp();
+        using (var form = new SettingsForm(app, Purchases()))
+        {
+            Show(form);
+            var tabs = All(form).OfType<TabControl>().Single();
+            tabs.SelectedTab = tabs.TabPages.Cast<TabPage>().Single(t => t.Text == "Сметки");
+            Pump();
+            var grid = Field<DataGridView>(form, "_mappings");
+            int Row(string source) => Enumerable.Range(0, grid.RowCount).Single(r => Equals(grid[0, r].Value, source));
+            Assert.Equal(("USD", "432", "Всички фирми"), ((string)grid[1, Row("431")].Value!, (string)grid[2, Row("431")].Value!, (string)grid[4, Row("431")].Value!));
+            Assert.Equal(("USD", "402", "Тестова Фирма ЕООД"), ((string)grid[1, Row("401")].Value!, (string)grid[2, Row("401")].Value!, (string)grid[4, Row("401")].Value!));
+
+            grid.ClearSelection();
+            grid.Rows[Row("431")].Selected = true;
+            Click(form, "Премахни избраните");
+            Assert.Equal(1, grid.RowCount);
+            Assert.False(Field<CheckBox>(form, "_trimAccounts").Checked);
+            Field<CheckBox>(form, "_trimAccounts").Checked = true;
+            Click(form, "Запази");
+        }
+
+        var saved = new AppState(_settings);
+        Assert.True(saved.Settings.General.TrimAccounts);
+        Assert.Empty(saved.Settings.General.CurrencyAccounts);
+        Assert.Equal("402", Assert.Single(saved.Clients.All).CurrencyAccounts.Find("401", "USD"));
     });
 
     // ----- Excel: a block repeated, filled down and right, undone -----
@@ -900,6 +1068,23 @@ public sealed class InteractionTests : IDisposable
 
     private static IEnumerable<Control> All(Control parent) =>
         parent.Controls.Cast<Control>().SelectMany(c => All(c).Prepend(c));
+
+    /// <summary>Ctrl+V with this text on the clipboard.</summary>
+    private static void Paste(DataGridView grid, string text)
+    {
+        grid.GetType().GetMethod("PasteText", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(grid, [text]);
+        Pump();
+    }
+
+    /// <summary>How „Сметки по валути" colours a cell of a row.</summary>
+    private static DataGridViewCellStyle Styled(CurrencyAccountsForm form, int row, int column)
+    {
+        var grid = Field<DataGridView>(form, "_grid");
+        var rows = ((System.Collections.IEnumerable)grid.GetType().GetProperty("Items")!.GetValue(grid)!).Cast<object>().ToList();
+        var style = new DataGridViewCellStyle();
+        typeof(CurrencyAccountsForm).GetMethod("StyleCell", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, [rows[row], column, style]);
+        return style;
+    }
 
     /// <summary>Keys as Windows gives them to the control that has the focus.</summary>
     private static void SendKeys(Control control, Keys keys)

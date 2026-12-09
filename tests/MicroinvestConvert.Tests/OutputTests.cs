@@ -39,7 +39,7 @@ public class OperationRowsTests
         Assert.Equal("бележка", Cell(row, "L"));
         Assert.Equal("", Cell(row, "M"));
         Assert.Equal("2;2", Cell(row, "N"));
-        Assert.Equal("", Cell(row, "O"));             // VIES is for sales only
+        Assert.Equal("1", Cell(row, "O"));            // VIES is never empty: 1 – not in the declaration
         Assert.Equal("2026-06-10", Cell(row, "P"));   // P = C
         Assert.All(row.Cells.Skip(OperationsLayout.FirstProtocolColumn), c => Assert.Equal("", c));
     }
@@ -73,7 +73,7 @@ public class OperationRowsTests
         Assert.True(cash.IsCashRow);
         Assert.Equal(("-5.76", "401-501"), (Cell(cash, "A"), Cell(cash, "B")));
         Assert.Equal(("РКО-0001112223", "РКО"), (Cell(cash, "H"), Cell(cash, "I")));
-        Assert.Equal(("Разплащане", "1", ""), (Cell(cash, "K"), Cell(cash, "N"), Cell(cash, "O")));
+        Assert.Equal(("Разплащане", "1", "1"), (Cell(cash, "K"), Cell(cash, "N"), Cell(cash, "O")));
     }
 
     [Fact]

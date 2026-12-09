@@ -51,7 +51,7 @@ public static class OperationRows
         row.Cells[L.DocType] = doc.DocType;
         row.Cells[L.Reason] = doc.Reason;
         row.Cells[L.DealType] = DealTypeCell(doc, options);
-        row.Cells[L.Vies] = ViesCell(doc);
+        row.Cells[L.Vies] = Vies(doc);
         return row;
     }
 
@@ -74,7 +74,7 @@ public static class OperationRows
             ? doc.CashReason
             : $"Плащане по {(doc.DocType == DocumentTypes.Invoice ? "ф-ра" : doc.DocType)} {doc.Number}";
         row.Cells[L.DealType] = Number(DealTypes.Internal);
-        row.Cells[L.Vies] = purchase ? "" : Number(ViesTypes.NotDeclared);
+        row.Cells[L.Vies] = Number(ViesTypes.NotDeclared);
         return row;
     }
 
@@ -95,10 +95,15 @@ public static class OperationRows
     private static string DealTypeCell(OperationDocument doc, ConverterOptions options) =>
         Sequence(doc.Segments.Select(s => s.DealType), options.General.DealTypeFormat == DealTypeFormat.SingleWhenEqual);
 
-    private static string ViesCell(OperationDocument doc)
+    /// <summary>
+    /// Column O. Never empty, as in Model.xls, where purchases and payments have 1 too: 1 – „не участва
+    /// в декларацията“, unless the deal type of a sale says otherwise or a value was chosen by hand.
+    /// One value per amount only when the amounts differ (13 and 15: „2;4“).
+    /// </summary>
+    public static string Vies(OperationDocument doc)
     {
-        if (doc.Kind.IsPurchaseSide()) return "";
         if (doc.ViesOverride is { } chosen) return Number(chosen);
+        if (doc.Segments.Count == 0) return Number(ViesTypes.NotDeclared);
         return Sequence(doc.Segments.Select(s => s.Vies), singleWhenEqual: true);
     }
 

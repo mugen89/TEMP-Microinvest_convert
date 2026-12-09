@@ -16,7 +16,7 @@ public enum DealSide
 /// <param name="Name">The name exactly as in Model.xls.</param>
 /// <param name="Side">Purchases ledger, sales ledger or none.</param>
 /// <param name="LedgerColumns">The ledger columns the amounts land in, e.g. „11; 12".</param>
-/// <param name="Vies">The VIES value (column O) that goes with it. Sales only.</param>
+/// <param name="Vies">The VIES value (column O) that goes with it: 1 for purchases and for „вътрешен оборот“.</param>
 public sealed record DealType(int Code, string Name, DealSide Side, string LedgerColumns, int Vies)
 {
     public string Label => $"{Code} - {Name}";
@@ -90,7 +90,7 @@ public static class DealTypes
         All.Where(d => d.Side == side || d.Side == DealSide.None);
 }
 
-/// <summary>Column O. Filled for sales only.</summary>
+/// <summary>Column O. Every row has a value: 1, unless the deal type of a sale says otherwise.</summary>
 public static class ViesTypes
 {
     public const int NotDeclared = 1;
